@@ -223,15 +223,15 @@ fn new_logs_preserve_selection_even_with_the_same_job_name() {
     fs::write(&codex, "{\"type\":\"turn.completed\"}\n").unwrap();
     let mut watcher = Watcher::new(vec![dir.0.clone()], true);
     let mut selected = 0;
-    watcher.poll(NOW, &mut selected);
+    watcher.poll(NOW, &mut selected).unwrap();
     assert_eq!(watcher.jobs[selected].status_at(NOW), Finished);
     fs::write(dir.0.join("job.agy.jsonl"), "").unwrap();
     fs::write(dir.0.join("ignore.jsonl"), "").unwrap();
-    watcher.poll(NOW, &mut selected);
+    watcher.poll(NOW, &mut selected).unwrap();
     assert_eq!(watcher.jobs.len(), 2);
     assert_eq!(watcher.jobs[selected].log_path, codex);
     fs::write(&codex, "").unwrap();
-    watcher.poll(NOW, &mut selected);
+    watcher.poll(NOW, &mut selected).unwrap();
     assert_eq!(watcher.jobs[selected].run_count, 0);
 }
 
@@ -241,7 +241,7 @@ fn codex_appends_use_the_poll_clock_even_after_an_empty_log() {
     let path = dir.0.join("live.codex.jsonl");
     fs::write(&path, "").unwrap();
     let mut watcher = Watcher::new(vec![path.clone()], true);
-    watcher.poll(NOW, &mut 0);
+    watcher.poll(NOW, &mut 0).unwrap();
 
     let log = include_str!("fixtures/codex/fail_then_pass.codex.jsonl");
     let append = |skip, take| {
@@ -251,14 +251,14 @@ fn codex_appends_use_the_poll_clock_even_after_an_empty_log() {
         }
     };
     append(0, 2);
-    watcher.poll(NOW + Duration::from_secs(10), &mut 0);
+    watcher.poll(NOW + Duration::from_secs(10), &mut 0).unwrap();
     let later = NOW + Duration::from_secs(35);
     assert_eq!(
         watcher.jobs[0].current_action(later).elapsed,
         Some(Duration::from_secs(25))
     );
     append(2, 1);
-    watcher.poll(later, &mut 0);
+    watcher.poll(later, &mut 0).unwrap();
     assert_eq!(
         watcher.jobs[0].last_failed.as_ref().unwrap().failed_at,
         Some(later)
@@ -275,7 +275,7 @@ fn partial_lines_wait_for_newline_across_polls() {
         let mut watcher = Watcher::new(vec![path.clone()], true);
         let now = std::time::SystemTime::now();
         for _ in 0..2 {
-            watcher.poll(now, &mut 0);
+            watcher.poll(now, &mut 0).unwrap();
             assert_eq!(watcher.jobs[0].status_at(now), Working);
         }
         let tail = if worker == "agy" {
@@ -288,7 +288,7 @@ fn partial_lines_wait_for_newline_across_polls() {
             "{tail}"
         )
         .unwrap();
-        watcher.poll(now, &mut 0);
+        watcher.poll(now, &mut 0).unwrap();
         let job = &watcher.jobs[0];
         if worker == "agy" {
             assert_eq!(job.status_at(now), RunningCommand);
@@ -323,4 +323,260 @@ fn sample_keeps_commentary_separate_from_the_final_report() {
         Some(HistoryEntry::FinalReport(_, report)) if report.response == "One broken link found."
     ));
     assert_eq!(job.history.len(), 6);
+}
+
+#[test]
+fn completion_keeps_the_newer_foreground_and_full_retry_identity() {
+    let mut job = replay("sample.codex", 1);
+    let mut parser = Parser::new(Worker::Codex);
+    for (id, cmd, code) in [
+        (1, "cat /work/A/src/a", None),
+        (2, "cat /work/B/src/a", None),
+        (1, "", Some(1)),
+        (2, "", Some(0)),
+        (3, "cd src; cat /work/A/src/a", Some(0)),
+    ] {
+        let event = serde_json::json!({
+            "type": if code.is_some() { "item.completed" } else { "item.started" },
+            "item":{"type":"command_execution","id":id,"command":cmd,"exit_code":code}
+        });
+        job.apply_event(parser.parse(&event.to_string(), None).unwrap(), NOW);
+        if code == Some(1) {
+            assert_eq!(job.status_at(NOW), RunningCommand);
+            assert!(job.background_tasks().is_empty());
+        }
+    }
+    assert!(job.last_failed.is_some());
+}
+
+#[test]
+fn explicit_empty_plan_and_interrupted_steps() {
+    let mut job = replay("sample.codex", 1);
+    let mut parser = Parser::new(Worker::Codex);
+    for line in [
+        r#"{"type":"item.updated","item":{"type":"todo_list","id":0,"items":[{"text":"old"}]}}"#,
+        r#"{"type":"item.updated","item":{"type":"todo_list","id":0,"items":[]}}"#,
+        r#"{"type":"item.started","item":{"type":"command_execution","id":1,"command":"make"}}"#,
+        r#"{"type":"thread.started"}"#,
+        r#"{"type":"item.started","item":{"type":"command_execution","id":1,"command":"make"}}"#,
+        r#"{"type":"turn.failed"}"#,
+    ] {
+        job.apply_event(parser.parse(line, None).unwrap(), NOW);
+        if line.contains("items\":[]") {
+            assert!(job.checklist.is_empty());
+        }
+    }
+    assert_eq!(
+        job.history
+            .iter()
+            .filter(|e| matches!(e, HistoryEntry::Step(s) if s.outcome == StepOutcome::Interrupted))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn replacement_and_regrowth_restart_the_reader_including_stderr() {
+    let dir = Scratch::new("replace");
+    let path = dir.0.join("job.agy.jsonl");
+    let err = path.with_extension("err");
+    let mut w = Watcher::new(vec![path.clone()], true);
+    for (i, (model, padding)) in [("aaa", 0), ("bbb", 0), ("ccc", 10), ("d", 0)]
+        .into_iter()
+        .enumerate()
+    {
+        let log = format!(
+            "{{\"event\":\"init\",\"model\":\"{model}\"}}{}\n",
+            " ".repeat(padding)
+        );
+        if i == 1 {
+            let tmp = dir.0.join("tmp");
+            fs::write(&tmp, log).unwrap();
+            fs::rename(tmp, &path).unwrap();
+        } else {
+            fs::write(&path, log).unwrap();
+        }
+        fs::write(&err, format!("jetski: no output produced {model}\n")).unwrap();
+        w.poll(NOW, &mut 0).unwrap();
+        let job = &w.jobs[0];
+        assert_eq!(job.run_count, 1);
+        assert_eq!(&job.model.as_ref().unwrap().name, model);
+        assert!(job.stop_reason().unwrap().ends_with(model));
+    }
+}
+
+#[test]
+fn discovery_after_finishing_or_removing_a_job_preserves_the_other_path() {
+    let dir = Scratch::new("disappear");
+    let a = dir.0.join("a.codex.jsonl");
+    let b = dir.0.join("b.codex.jsonl");
+    fs::write(&a, "{\"type\":\"turn.completed\"}\n").unwrap();
+    let mut w = Watcher::new(vec![dir.0.clone()], true);
+    let mut selected = 0;
+    w.poll(NOW, &mut selected).unwrap();
+    dolos::ui::render_to_string(&w.jobs, &Default::default(), NOW, 80, 12, false);
+    fs::write(&b, "").unwrap();
+    w.poll(NOW, &mut selected).unwrap();
+    assert_eq!(w.jobs.len(), 2);
+    assert!(w.jobs[0].ended());
+    // Exercise the review's forced removal independently of view filtering.
+    w.jobs.retain(|j| !j.ended());
+    fs::write(dir.0.join("c.agy.jsonl"), "").unwrap();
+    w.poll(NOW, &mut selected).unwrap();
+    assert_eq!(w.jobs.len(), 3);
+    assert_eq!(w.jobs[selected].log_path, b);
+    fs::remove_file(&a).unwrap();
+    fs::write(dir.0.join("d.agy.jsonl"), "").unwrap();
+    w.poll(NOW, &mut selected).unwrap();
+    assert_eq!(w.jobs.len(), 3);
+    assert_eq!(w.jobs[selected].log_path, b);
+    assert!(w.jobs.iter().all(|j| j.log_path.exists()));
+    fs::remove_dir_all(&dir.0).unwrap();
+    assert!(w.poll(NOW, &mut selected).is_err());
+    fs::create_dir(&dir.0).unwrap();
+}
+
+#[test]
+fn unavailable_targets_and_special_files_never_look_active() {
+    use rustix::fs::{CWD, FileType, Mode, mknodat};
+    let dir = Scratch::new("special");
+    let path = dir.0.join("job.agy.jsonl");
+    let mut w = Watcher::new(vec![path.clone()], true);
+    w.poll(NOW, &mut 0).unwrap();
+    assert_eq!(w.jobs[0].status_at(NOW), Unavailable);
+    for file in [&path, &dir.0.join("job.cwd"), &path.with_extension("err")] {
+        mknodat(CWD, file, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).unwrap();
+        w.poll(NOW, &mut 0).unwrap();
+        let grid = dolos::ui::render_to_string(&w.jobs, &Default::default(), NOW, 120, 8, false);
+        assert!(grid.contains("not a regular file"), "{grid}");
+        assert_eq!(w.jobs[0].status_at(NOW) == Unavailable, file == &path);
+        fs::remove_file(file).unwrap();
+        fs::write(&path, "").unwrap();
+    }
+}
+
+#[test]
+fn replay_handles_torn_input_lossy_utf8_and_skew() {
+    let dir = Scratch::new("torn");
+    let path = dir.0.join("job.codex.jsonl");
+    let mut w = Watcher::new(vec![path.clone()], true);
+    fs::write(&path, "{\"type\":").unwrap();
+    w.poll(NOW, &mut 0).unwrap();
+    assert_eq!(w.jobs[0].status_at(NOW + STALL_THRESHOLD), Stalled);
+    fs::write(&path,b"{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"id\":1,\"phase\":\"final_answer\",\"text\":\"ok\\n\xff\"}}\n{\"type\":\"turn.com").unwrap();
+    w.poll(NOW, &mut 0).unwrap();
+    assert!(w.jobs[0].warning.is_some());
+    assert!(matches!(&w.jobs[0].history[0],HistoryEntry::StatusMessage(_,text) if text=="ok\n�"));
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(b"pleted\"}")
+        .unwrap();
+    w.poll(NOW, &mut 0).unwrap();
+    assert!(w.jobs[0].warning.is_none());
+    assert!(w.jobs[0].ended());
+    assert_eq!(w.jobs[0].history.len(), 1);
+}
+
+#[test]
+fn cwd_and_diagnostics_follow_the_current_run_on_reopen() {
+    let dir = Scratch::new("sidecars");
+    let path = dir.0.join("job.agy.jsonl");
+    let cwd = dir.0.join("job.cwd");
+    let err = path.with_extension("err");
+    let init = "{\"event\":\"init\",\"cwd\":\"native\"}\n";
+    fs::write(&path, init).unwrap();
+    fs::write(&cwd, "override").unwrap();
+    fs::write(&err, "jetski: no output produced: old\n").unwrap();
+    fs::File::open(&err).unwrap().set_modified(NOW).unwrap();
+    let mut w = Watcher::new(vec![path.clone()], true);
+    w.poll(NOW, &mut 0).unwrap();
+    assert!(!w.jobs[0].ended());
+    assert!(w.jobs[0].warning.as_ref().unwrap().contains("old"));
+    assert_eq!(w.jobs[0].cwd.as_deref(), Some("override"));
+    fs::remove_file(cwd).unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(init.as_bytes())
+        .unwrap();
+    fs::write(&err, "jetski: no output produced: new\n").unwrap();
+    for watcher in [&mut w, &mut Watcher::new(vec![path], true)] {
+        watcher.poll(NOW, &mut 0).unwrap();
+        assert_eq!(watcher.jobs[0].cwd.as_deref(), Some("native"));
+        assert!(watcher.jobs[0].stop_reason().unwrap().contains("new"));
+    }
+}
+
+#[test]
+fn extreme_duration_sums_and_scaling_are_fallible() {
+    let dir = Scratch::new("overflow");
+    let path = dir.0.join("job.agy.jsonl");
+    let mut file = fs::File::create(&path).unwrap();
+    for duration in [-1.0, 1e25, 1e19, 1.844674407370955e19, 9e18, 9e18, 9e18] {
+        writeln!(file, "{{\"event\":\"init\"}}").unwrap();
+        for (index, d) in [0.025, 0.001, duration, duration, duration]
+            .iter()
+            .enumerate()
+        {
+            writeln!(file,r#"{{"event":"step_update","step_type":"tool","step_index":{index},"state":"DONE","duration_seconds":{d}}}"#).unwrap();
+        }
+        writeln!(
+            file,
+            r#"{{"event":"result","status":"SUCCESS","duration_seconds":{duration}}}"#
+        )
+        .unwrap();
+    }
+    let mut w = Watcher::new(vec![path], true);
+    w.poll(NOW, &mut 0).unwrap();
+    assert_eq!(w.jobs[0].run_count, 7);
+    assert!(w.jobs[0].ended());
+}
+
+#[test]
+fn codex_task_blocks_replace_plans_without_duplicating_the_message() {
+    let mut job = replay("sample.codex", 1);
+    let mut parser = Parser::new(Worker::Codex);
+    let message = |text: &str| serde_json::json!({"type":"item.completed","item":{"type":"agent_message","id":0,"text":text}});
+    let mut send = |job: &mut dolos::job::JobState, event: serde_json::Value| {
+        job.apply_event(parser.parse(&event.to_string(), None).unwrap(), NOW);
+    };
+    send(
+        &mut job,
+        message("Checking rows.\n- [x] Read data\n* [ ] Compare\n- [ ] Report\nMore prose."),
+    );
+    assert_eq!(
+        job.checklist.iter().map(|t| t.status).collect::<Vec<_>>(),
+        [Done, InProgress, Pending]
+    );
+    assert_eq!(job.latest_status.as_deref(), Some("Checking rows."));
+    assert!(
+        matches!(job.history.last(),Some(HistoryEntry::StatusMessage(_,s)) if s=="Checking rows.\nMore prose.")
+    );
+    send(&mut job, message("Ordinary progress."));
+    send(&mut job, message("- [ ] Isolated"));
+    assert_eq!(job.latest_status.as_deref(), Some("- [ ] Isolated"));
+    assert_eq!(job.checklist[1].title, "Compare");
+    let n = job.history.len();
+    send(&mut job, message("* [X] New first\n* [ ] New next"));
+    assert_eq!(job.history.len(), n);
+    assert_eq!(job.checklist.len(), 2);
+    assert_eq!(job.checklist[0].status, Done);
+    assert_eq!(job.checklist[1].title, "New next");
+    send(
+        &mut job,
+        serde_json::json!({"type":"item.updated","item":{"type":"todo_list","id":1,"items":[{"text":"From tool"}]}}),
+    );
+    assert_eq!(job.checklist[0].title, "From tool");
+    let mut answer = message("- [x] Finished\n- [ ] Optional\nAll set.");
+    answer["item"]["phase"] = "final_answer".into();
+    send(&mut job, answer);
+    assert_eq!(job.checklist[1].status, InProgress);
+    send(&mut job, serde_json::json!({"type":"turn.completed"}));
+    assert_eq!(job.checklist[1].status, Pending);
+    assert!(
+        matches!(job.history.last(),Some(HistoryEntry::FinalReport(_,report)) if report.response=="All set.")
+    );
 }

@@ -16,7 +16,7 @@ impl JobState {
         created: Option<SystemTime>,
     ) {
         if self.worker() == Worker::Codex {
-            return self.load_codex(events, mtime, created, &mut Sessions::default());
+            return self.load_codex(events, mtime, created, mtime, &mut Sessions::default());
         }
         // Agy has durations but no wall clock. Anchor replay at mtime so idle
         // time and stall detection survive reopening the board.
@@ -26,7 +26,10 @@ impl JobState {
         let mut previous = HashMap::new();
         let mut runs = Vec::new();
         for run in events.chunk_by(|_, next| !matches!(next, LogEvent::Init { .. })) {
-            let sum: Duration = run.iter().map(step_time).sum();
+            let sum: Duration = run
+                .iter()
+                .map(step_time)
+                .fold(Duration::ZERO, Duration::saturating_add);
             let mut duration = sum;
             let mut id = None;
             for event in run {
@@ -50,7 +53,10 @@ impl JobState {
             }
             runs.push((run.len(), sum, duration));
         }
-        let total = runs.iter().map(|r| r.2).sum();
+        let total = runs
+            .iter()
+            .map(|r| r.2)
+            .fold(Duration::ZERO, Duration::saturating_add);
         let mut start = mtime.checked_sub(total).unwrap_or(mtime);
         let mut events = events.into_iter().peekable();
         for (len, sum, duration) in runs {
@@ -63,7 +69,9 @@ impl JobState {
             let mut offset = Duration::ZERO;
             for _ in 0..len {
                 let event = events.next().unwrap();
-                offset = (offset + step_time(&event).mul_f64(scale)).min(duration);
+                let scaled = Duration::try_from_secs_f64(step_time(&event).as_secs_f64() * scale)
+                    .unwrap_or(duration);
+                offset = offset.saturating_add(scaled).min(duration);
                 let now = if events.peek().is_none() {
                     mtime
                 } else if matches!(event, LogEvent::Result(_)) {
@@ -82,6 +90,7 @@ impl JobState {
         mut events: Vec<LogEvent>,
         mtime: SystemTime,
         created: Option<SystemTime>,
+        now: SystemTime,
         sessions: &mut Sessions,
     ) {
         // Count backwards because the log may start partway through a thread.
@@ -116,7 +125,7 @@ impl JobState {
 
         let shift = |at: SystemTime| match sessions.demo_end {
             Some(end) => mtime.checked_sub(end.duration_since(at).ok()?),
-            None => Some(at),
+            None => Some(at.min(now)),
         };
         let run_count = runs.len();
         let times = runs.into_iter().rev().flatten();

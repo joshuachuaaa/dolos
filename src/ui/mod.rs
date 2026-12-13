@@ -10,6 +10,7 @@ use crate::log::{ChecklistItem, ChecklistStatus, StepOutcome};
 use crate::model::Expectations;
 pub(crate) use command::same_command;
 pub use command::{folder_name, shorten_command, shorten_path, words};
+pub(crate) use detail::HistoryIndex;
 pub use detail::{build_detail_lines, detail_max_scroll};
 use format::*;
 pub use grid::grid_dimensions;
@@ -22,6 +23,7 @@ use ratatui::{
     widgets::{Block, Paragraph},
 };
 use std::time::{Duration, SystemTime};
+use unicode_width::UnicodeWidthStr;
 use view::Board;
 pub use view::ViewState;
 
@@ -50,13 +52,17 @@ pub fn draw(frame: &mut Frame, jobs: &[JobState], view: &ViewState, now: SystemT
         (keys, format!("{} {noun} ", jobs.len()))
     };
     let width = bar.width as usize;
-    let gap = width.saturating_sub(keys.chars().count() + right.chars().count());
+    let gap = width.saturating_sub(keys.width() + right.width());
     let mut text = truncate(keys, width);
     if gap > 1 {
         text.push_str(&" ".repeat(gap));
         text.push_str(&right);
     }
     frame.render_widget(Paragraph::new(text).black().on_gray(), bar);
+}
+
+pub fn fits(width: u16, height: u16) -> bool {
+    u32::from(width) * u32::from(height) <= 1_000_000
 }
 
 pub fn render_to_string(
@@ -71,6 +77,9 @@ pub fn render_to_string(
     use ratatui::style::Modifier;
     use std::fmt::Write;
 
+    if !fits(width, height) {
+        return String::new();
+    }
     let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
     term.draw(|frame| draw(frame, jobs, view, now)).unwrap();
     let mut output = String::new();
@@ -80,6 +89,7 @@ pub fn render_to_string(
             .iter()
             .rposition(|c| !c.symbol().trim().is_empty())
             .map_or(0, |i| i + 1);
+        let mut skip = 0;
         for run in row[..end].chunk_by(|a, b| !ansi || a.style() == b.style()) {
             if ansi {
                 let cell = &run[0];
@@ -90,7 +100,12 @@ pub fn render_to_string(
                 }
             }
             for cell in run {
+                if skip > 0 {
+                    skip -= 1;
+                    continue;
+                }
                 output.push_str(cell.symbol());
+                skip = cell.symbol().width().saturating_sub(1);
             }
             if ansi {
                 output.push_str("\x1b[0m");

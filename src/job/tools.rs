@@ -5,6 +5,7 @@ pub struct Active {
     pub step_index: u64,
     pub command: String,
     pub started_at: Option<SystemTime>,
+    original: Option<(Option<String>, String)>,
     pub(super) is_command: bool,
     pub(super) background: bool,
 }
@@ -32,6 +33,7 @@ impl JobState {
             step_index: index,
             command,
             started_at,
+            original: None,
             is_command: true,
             background: true,
         });
@@ -47,9 +49,7 @@ impl JobState {
                     .filter(|s| s.status == ChecklistStatus::Done)
                     .count();
                 let target = format!("{done}/{} done", steps.len());
-                if !steps.is_empty() {
-                    self.checklist = steps;
-                }
+                self.checklist = steps;
                 ("update_steps".into(), target)
             }
             Action::Task(target, status) => {
@@ -60,7 +60,13 @@ impl JobState {
             }
             _ => return,
         };
+        let mut original = (tool == "run_command"
+            && !target.is_empty()
+            && (step.outcome != StepOutcome::ExitCode(0) || self.last_failed.is_some()))
+        .then(|| (self.cwd.clone(), target.clone()));
         let cwd = self.cwd.as_deref();
+        let tool = clean(&tool);
+        target = clean(&target);
         target = match tool.as_str() {
             "run_command" => shorten_command(&target, cwd),
             "read_file" | "write_file" | "edit_file" => shorten_path(&target, cwd),
@@ -71,7 +77,12 @@ impl JobState {
             *message = first_line(message);
         }
         let duration = step.duration.filter(|_| outcome != StepOutcome::Running);
-        let i = *self.run.steps.entry(index).or_insert(self.history.len());
+        // A completed exec item never needs another in-place update.
+        let i = if step.completed_item.is_some() {
+            self.run.steps.remove(&index).unwrap_or(self.history.len())
+        } else {
+            *self.run.steps.entry(index).or_insert(self.history.len())
+        };
         if let Some(HistoryEntry::Step(old)) = self.history.get_mut(i) {
             // Completions can carry just an exit code.
             if !target.is_empty() {
@@ -103,31 +114,37 @@ impl JobState {
             let command = record.label();
             if let Some(t) = open.iter_mut().find(|t| t.step_index == index) {
                 t.command = command;
+                if original.is_some() {
+                    t.original = original;
+                }
             } else {
                 open.push(Active {
                     step_index: index,
                     command,
                     started_at: now,
+                    original,
                     is_command: record.name == "run_command",
                     background: false,
                 });
             }
             return;
         }
-        open.retain(|t| t.step_index != index);
-        if let StepOutcome::ExitCode(exit_code) = record.outcome {
+        if let Some(pos) = open.iter().position(|t| t.step_index == index) {
+            original = open.remove(pos).original.or(original);
+        }
+        if let (StepOutcome::ExitCode(exit_code), Some(original)) = (&record.outcome, original) {
+            let exit_code = *exit_code;
             let command = words(&record.target);
             if exit_code != 0 {
                 self.last_failed = Some(FailedCommand {
                     command,
                     exit_code,
+                    original,
                     failed_at: now,
                 });
-            } else if self
-                .last_failed
-                .as_ref()
-                .is_some_and(|f| same_command(&f.command, &command))
-            {
+            } else if self.last_failed.as_ref().is_some_and(|f| {
+                f.original.0 == original.0 && same_command(&f.original.1, &original.1)
+            }) {
                 self.last_failed = None;
             }
         }
@@ -140,7 +157,9 @@ impl JobState {
     pub fn status_at(&self, now: SystemTime) -> JobStatus {
         use JobStatus::*;
         let open = &self.run.open;
-        if self.stop_reason().is_some() {
+        if self.unavailable.is_some() {
+            Unavailable
+        } else if self.stop_reason().is_some() {
             Stopped
         } else if self.ended() {
             Finished
@@ -157,7 +176,9 @@ impl JobState {
 
     pub fn current_action(&self, now: SystemTime) -> CurrentAction {
         let open = &self.run.open;
-        let (text, since) = if let Some(reason) = self.stop_reason() {
+        let (text, since) = if let Some(error) = &self.unavailable {
+            (error.clone(), None)
+        } else if let Some(reason) = self.stop_reason() {
             (format!("stopped: {reason}"), None)
         } else if self.ended() {
             ("finished".into(), None)

@@ -40,17 +40,16 @@ pub(super) fn draw(
         .collect::<Vec<_>>();
     let names = rows
         .iter()
-        .map(|r| r.1.chars().count())
+        .map(|r| r.1.width())
         .max()
         .unwrap_or(0)
         .min((width / 3).max(20));
     let models = rows
         .iter()
-        .map(|r| r.2.chars().count())
+        .map(|r| r.2.width())
         .max()
         .unwrap_or(0)
         .min(width.saturating_sub(names + 50));
-    let compact = |d| duration(d).replace(' ', "");
     let mut lines = Vec::new();
     for (i, (job, label, model)) in rows.into_iter().enumerate() {
         let focused = selected == Some(first + i);
@@ -60,7 +59,7 @@ pub(super) fn draw(
         } else {
             "✓ ".green()
         };
-        let label = format!("{:<names$}", truncate(&label, names));
+        let label = pad(&label, names);
         let mut line = Line::from(vec![
             if focused { "› ".cyan() } else { "  ".into() },
             mark,
@@ -72,19 +71,22 @@ pub(super) fn draw(
         ]);
         if models > 0 {
             let warn = job.model.as_ref().is_some_and(|m| m.mismatch(expected));
-            let label = format!("  {:<models$}", truncate(&model, models));
+            let label = format!("  {}", pad(&model, models));
             line.push_span(label.fg(if warn { Yellow } else { Gray }));
         }
         if width >= names + 40 {
             let run = job
                 .run_elapsed(now)
-                .map(compact)
+                .map(duration)
                 .unwrap_or_else(|| "—".into());
             let age = job
                 .since_last_activity(now)
-                .map(|d| format!("ended {} ago", compact(d)))
+                .map(|d| format!("ended {} ago", duration(d)))
                 .unwrap_or_default();
             line.push_span(format!("  {run:>6}  {age:<16}").dark_gray());
+        }
+        if let Some(warning) = &job.warning {
+            line.push_span(format!("  {warning}").yellow());
         }
         let text = truncate(summary(job), width.saturating_sub(line.width() + 2));
         line.push_span(format!("  {text}").fg(if reason.is_some() { Red } else { Gray }));

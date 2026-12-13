@@ -2,8 +2,13 @@ use crossterm::event::{self, Event, KeyEventKind};
 use dolos::model::Expectations;
 use dolos::ui::{self, ViewState};
 use dolos::watch::Watcher;
+use ratatui::{TerminalOptions, Viewport, layout::Rect};
 use std::time::{Duration, Instant, SystemTime};
-use std::{env, io, path::PathBuf};
+use std::{
+    env,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
 
 const USAGE: &str = "Usage:
   dolos [options] <folder>          Watch *.agy.jsonl and *.codex.jsonl files
@@ -28,7 +33,11 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut args = env::args().skip(1);
+    let mut args = env::args_os()
+        .skip(1)
+        .map(|a| a.into_string().map_err(|_| "invalid UTF-8 argument"))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter();
     let mut opts = Args {
         targets: vec![],
         snapshot: false,
@@ -76,6 +85,9 @@ fn parse_args() -> Result<Args, String> {
                 if w < 20 || h < 6 {
                     return Err("size must be at least 20x6".into());
                 }
+                if !ui::fits(w, h) {
+                    return Err("size exceeds one million cells".into());
+                }
                 opts.size = (w, h);
             }
             s if s.starts_with('-') => return Err(format!("unknown option: {s}")),
@@ -97,33 +109,56 @@ fn run(args: Args) -> io::Result<()> {
         expected: args.expected,
         ..ViewState::default()
     };
+    let clock = Instant::now();
     let now = SystemTime::now();
-    watcher.poll(now, &mut view.selected);
+    watcher.poll(now, &mut view.selected)?;
     if args.snapshot {
         if let Some(name) = args.detail {
-            if let Some(index) = watcher.jobs.iter().position(|j| j.name == name) {
-                view.selected = index;
-                view.open_selected();
-            } else {
-                eprintln!("warning: job '{name}' not found; showing grid");
+            let mut matches = watcher.jobs.iter().enumerate().filter(|(_, j)| {
+                j.name == name
+                    || j.log_path == Path::new(&name)
+                    || j.log_path.file_name() == Some(name.as_ref())
+            });
+            let (i, _) = matches
+                .next()
+                .ok_or_else(|| io::Error::other(format!("job '{name}' not found")))?;
+            if matches.next().is_some() {
+                return Err(io::Error::other(format!(
+                    "ambiguous job '{name}', specify its log path"
+                )));
             }
+            view.selected = i;
+            view.open_selected();
         }
         let (w, h) = args.size;
         if args.ansi {
             crossterm::style::force_color_output(true);
         }
-        print!(
-            "{}",
-            ui::render_to_string(&watcher.jobs, &view, now, w, h, args.ansi)
-        );
-        return Ok(());
+        let frame = ui::render_to_string(&watcher.jobs, &view, now, w, h, args.ansi);
+        return io::stdout().lock().write_all(frame.as_bytes());
     }
-    let mut terminal = ratatui::try_init()?;
+    // A fixed viewport lets us validate resizes before ratatui allocates.
+    let size = || {
+        let (w, h) = crossterm::terminal::size()?;
+        if !ui::fits(w, h) {
+            return Err(io::Error::other("terminal too large"));
+        }
+        Ok(Rect::new(0, 0, w, h))
+    };
+    let mut area = size()?;
+    let mut terminal = ratatui::try_init_with_options(TerminalOptions {
+        viewport: Viewport::Fixed(area),
+    })?;
     let result = (|| {
         let mut last = Instant::now();
         loop {
-            let frame =
-                terminal.draw(|frame| ui::draw(frame, &watcher.jobs, &view, SystemTime::now()))?;
+            let current = size()?;
+            if current != area {
+                terminal.resize(current)?;
+                area = current;
+            }
+            let frame = terminal
+                .draw(|frame| ui::draw(frame, &watcher.jobs, &view, now + clock.elapsed()))?;
             if event::poll(POLL.saturating_sub(last.elapsed()))? {
                 match event::read()? {
                     Event::Key(key)
@@ -136,7 +171,7 @@ fn run(args: Args) -> io::Result<()> {
                 }
             }
             if last.elapsed() >= POLL {
-                watcher.poll(SystemTime::now(), &mut view.selected);
+                watcher.poll(now + clock.elapsed(), &mut view.selected)?;
                 last = Instant::now();
             }
         }
@@ -147,11 +182,14 @@ fn run(args: Args) -> io::Result<()> {
 
 fn main() {
     let args = parse_args().unwrap_or_else(|err| {
-        eprintln!("error: {err}\n{USAGE}");
+        eprintln!("error: {}\n{USAGE}", dolos::log::clean(&err));
         std::process::exit(2)
     });
     if let Err(err) = run(args) {
-        eprintln!("error: {err}");
+        if err.kind() == io::ErrorKind::BrokenPipe {
+            return;
+        }
+        eprintln!("error: {}", dolos::log::clean(&err.to_string()));
         std::process::exit(1);
     }
 }

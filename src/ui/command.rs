@@ -6,11 +6,12 @@ pub fn words(s: &str) -> String {
 
 pub fn folder_name(path: &str) -> String {
     let path = path.trim_end_matches('/');
-    Path::new(path)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(path)
-        .into()
+    crate::log::clean(
+        Path::new(path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(path),
+    )
 }
 
 pub fn shorten_path(path: &str, cwd: Option<&str>) -> String {
@@ -81,23 +82,33 @@ fn split(input: &str, separator: Separator) -> Vec<&str> {
 
 // Compare a single invocation after shell setup. A successful command in a
 // longer chain gives us no exit status for the individual script.
-fn invocation(command: &str) -> Option<Vec<&str>> {
+fn invocation(command: &str) -> Option<(Vec<&str>, Vec<&str>)> {
+    let mut cwd = Vec::new();
     let mut parts = split(command, Separator::Statement)
         .into_iter()
         .flat_map(|s| split(s, Separator::And))
         .map(|s| split(s, Separator::Space))
-        .skip_while(|args| matches!(args.first(), Some(&"cd" | &"export")));
-    let args = parts.next()?;
-    parts.next().is_none().then_some(args)
+        .filter(|args| !args.is_empty());
+    loop {
+        let args = parts.next()?;
+        match args[0] {
+            "cd" => cwd.extend(args),
+            "export" => (),
+            _ => return parts.next().is_none().then_some((cwd, args)),
+        }
+    }
 }
 
 pub(crate) fn same_command(previous: &str, next: &str) -> bool {
     if previous == next {
         return true;
     }
-    let (Some(a), Some(b)) = (invocation(previous), invocation(next)) else {
+    let (Some((from, a)), Some((to, b))) = (invocation(previous), invocation(next)) else {
         return false;
     };
+    if from != to {
+        return false;
+    }
     if a == b {
         return true;
     }

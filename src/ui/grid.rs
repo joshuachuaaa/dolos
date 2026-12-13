@@ -1,6 +1,13 @@
 use super::*;
 
+fn compact(count: usize, area: Rect) -> bool {
+    area.width < 40 || area.height < 5 || (count > 1 && area.width < 96 && area.height < 10)
+}
+
 pub fn grid_dimensions(count: usize, area: Rect) -> (usize, usize) {
+    if compact(count, area) {
+        return (1, count.min(area.height as usize).max(1));
+    }
     match count {
         0 | 1 => (1, 1),
         2..=4 if area.width < 96 => (1, 2),
@@ -34,6 +41,39 @@ pub(super) fn draw(
     let active = &board.order[..board.active];
     let (cols, rows) = grid_dimensions(active.len(), area);
     let first = (board.cursor.min(active.len() - 1) / cols).saturating_sub(rows - 1);
+    if compact(active.len(), area) {
+        let width = area.width as usize;
+        let lines = active
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(rows)
+            .map(|(i, &idx)| {
+                let job = &jobs[idx];
+                let state = match job.status_at(now) {
+                    JobStatus::Unavailable => "unavailable",
+                    JobStatus::Stalled => "stalled",
+                    JobStatus::RunningCommand => "run",
+                    JobStatus::WaitingOnBackground => "wait",
+                    _ => "work",
+                };
+                let name = truncate(
+                    &job.name,
+                    width.saturating_sub(state.len() + 3).min(width / 2),
+                );
+                let action = job.current_action(now);
+                let text = job.warning.as_deref().unwrap_or(&action.text);
+                let line = truncate(&format!(" {name} {state} {text}"), width);
+                if i == board.cursor {
+                    Line::from(line.black().on_cyan())
+                } else {
+                    Line::from(line)
+                }
+            })
+            .collect::<Vec<_>>();
+        frame.render_widget(Paragraph::new(lines), area);
+        return;
+    }
     let layout = Layout::vertical(vec![Ratio(1, rows as u32); rows]);
     let columns = Layout::horizontal(vec![Ratio(1, cols as u32); cols]);
     for (r, &row) in layout.split(area).iter().enumerate() {
@@ -78,7 +118,7 @@ fn title(job: &JobState, selected: bool, width: usize) -> Line<'static> {
     }
     let budget = width.saturating_sub(worker.len() + run.len());
     let name = truncate(&job.name, budget);
-    let remaining = budget.saturating_sub(name.chars().count());
+    let remaining = budget.saturating_sub(name.width());
     let color = if selected { Cyan } else { White };
     let mut title = Line::from(vec![" ".into(), name.fg(color).bold(), worker.gray()]);
     if let Some(tree) = job.worktree_name().filter(|_| remaining > 4) {
@@ -91,16 +131,15 @@ fn title(job: &JobState, selected: bool, width: usize) -> Line<'static> {
 
 fn stats(job: &JobState, now: SystemTime, width: usize, expected: &Expectations) -> Line<'static> {
     let (run, idle, tokens, files) = metadata(job, now);
-    let mut prefix = format!("run {run}");
+    let prefix = format!("run {run}");
     let mut rest = format!(" · last {idle} · {tokens} tok · {files} files");
     let mut line = Line::default();
     if let Some(model) = &job.model {
         let label = model.label();
         let mut sep = " · ";
-        if format!("{prefix}{sep}{label}{rest}").chars().count() > width {
-            prefix = format!("run {}", run.replace(' ', ""));
+        if format!("{prefix}{sep}{label}{rest}").width() > width {
             sep = " ";
-            let idle = idle.trim_end_matches(" ago").replace(' ', "");
+            let idle = idle.trim_end_matches(" ago");
             rest = format!(" {idle} ago {tokens} {files}f");
         }
         line.push_span(prefix.dark_gray());
@@ -157,6 +196,9 @@ fn panel(
     let suffix = Span::styled(elapsed, style);
     let action = row(w, "Now: ".cyan(), &action.text, style, suffix);
     let mut lines = vec![stats(job, now, w, expected), action];
+    if let Some(warning) = &job.warning {
+        lines.push(truncate(warning, w).yellow().into());
+    }
     let bg = job.background_tasks();
     for t in bg.iter().take(2) {
         let age = t.started_at.and_then(|t| now.duration_since(t).ok());
@@ -184,12 +226,13 @@ fn panel(
     }
     if let Some(msg) = message.filter(|_| h > lines.len()) {
         let width = w.saturating_sub(5).max(1);
-        let chunks = wrap(msg, width);
+        let mut chunks = wrap(msg, width);
         let show = (h - lines.len()).min(2);
-        let more = chunks.len() > show;
-        for (i, mut chunk) in chunks.into_iter().take(show).enumerate() {
+        for i in 0..show {
+            let Some(range) = chunks.next() else { break };
+            let mut chunk = msg[range].to_owned();
             let lead = if i == 0 { "Msg: " } else { "     " };
-            if more && i + 1 == show {
+            if i + 1 == show && chunks.next().is_some() {
                 chunk.push('…');
             }
             lines.push(Line::from(vec![

@@ -5,12 +5,18 @@ pub(super) fn parse(v: &Value, cwd: Option<&str>) -> Option<LogEvent> {
     let kind = v["event"].as_str()?;
     let data = v.get(kind).unwrap_or(v);
     let id = || text(data, "conversation_id");
-    let duration = || Duration::try_from_secs_f64(data["duration_seconds"].as_f64()?).ok();
+    let duration = || {
+        Duration::try_from_secs_f64(data["duration_seconds"].as_f64()?)
+            .ok()
+            .filter(|d| d.as_secs() <= i64::MAX as u64)
+    };
     Some(match kind {
         "init" => LogEvent::Init {
             id: text(v, "conversation_id").or_else(id),
             model: text(data, "model"),
-            cwd: cwd.map(str::to_owned).or_else(|| text(data, "cwd")),
+            cwd: cwd
+                .map(str::to_owned)
+                .or_else(|| data["cwd"].as_str().map(str::to_owned)),
         },
         "result" => LogEvent::Result(Report {
             id: id().or_else(|| text(v, "conversation_id")),
@@ -32,9 +38,10 @@ pub(super) fn parse(v: &Value, cwd: Option<&str>) -> Option<LogEvent> {
                 _ => return None,
             };
             let action = match data["step_type"].as_str() {
-                Some("agent_response") => {
-                    Action::Message(text(data, "text_delta").unwrap_or_default(), tokens(data))
-                }
+                Some("agent_response") => Action::Message(
+                    data["text_delta"].as_str().unwrap_or_default().into(),
+                    tokens(data),
+                ),
                 Some("tool") => tool(data, &mut outcome),
                 _ => Action::Other,
             };
@@ -69,7 +76,7 @@ fn tool(v: &Value, outcome: &mut StepOutcome) -> Action {
         "read_file" | "write_file" | "edit_file" => {
             param(&["Path", "TargetFile", "AbsolutePath", "path"])
         }
-        "update_steps" => {
+        "update_steps" if p["steps"].is_array() => {
             return Action::Plan(array(&p["steps"]).filter_map(checklist_item).collect());
         }
         "manage_task" => {
@@ -160,6 +167,7 @@ pub enum ErrEvent {
 }
 
 pub fn parse_err_line(line: &str) -> Option<ErrEvent> {
+    let line = clean(line);
     let line = line.trim();
     if line.starts_with("jetski: no output produced") {
         return Some(ErrEvent::NoOutputProduced(line.into()));

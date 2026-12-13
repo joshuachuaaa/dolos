@@ -38,7 +38,7 @@ impl Board {
         let height = if done.is_empty() {
             0
         } else {
-            let cap = ((area.height + 1) / 3)
+            let cap = (area.height.saturating_add(1) / 3)
                 .max(3)
                 .min(area.height.saturating_sub(1));
             (done.len() + 2).min(cap as usize) as u16
@@ -75,6 +75,10 @@ impl ViewState {
         {
             return true;
         }
+        if self.detail.is_some() && key.code == Esc {
+            self.detail = None;
+            return false;
+        }
         if let (Some(scroll), Some(job)) = (self.detail, jobs.get(self.selected)) {
             let max = detail_max_scroll(job, area);
             let page = area.height.saturating_sub(7).max(1) as usize;
@@ -84,7 +88,6 @@ impl ViewState {
                 Some(if next < max { next } else { usize::MAX })
             };
             self.detail = match key.code {
-                Esc => None,
                 Up | Char('k') => up(1),
                 Down | Char('j') => down(1),
                 PageUp => up(page),

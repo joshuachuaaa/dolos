@@ -5,8 +5,7 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub struct Parser {
     steps: HashMap<Value, u64>,
-    // The final answer and usage can arrive in different polls.
-    final_answer: String,
+    next: u64,
 }
 
 impl Parser {
@@ -23,7 +22,7 @@ impl Parser {
             }
             "turn.completed" | "turn.failed" | "error" => {
                 let (status, response) = if kind == "turn.completed" {
-                    ("SUCCESS".into(), std::mem::take(&mut self.final_answer))
+                    ("SUCCESS".into(), String::new())
                 } else {
                     let error = message(&v["error"])
                         .or_else(|| text(v, "message"))
@@ -46,8 +45,15 @@ impl Parser {
 
     fn item(&mut self, v: &Value, done: bool, cwd: Option<&str>) -> Option<Step> {
         let kind = v["type"].as_str()?;
-        let next = self.steps.len() as u64;
-        let index = *self.steps.entry(v.get("id")?.clone()).or_insert(next);
+        let id = v.get("id")?;
+        let index = self.steps.remove(id).unwrap_or_else(|| {
+            let index = self.next;
+            self.next += 1;
+            index
+        });
+        if !done {
+            self.steps.insert(id.clone(), index);
+        }
         let mut outcome = if !done {
             StepOutcome::Running
         } else if kind == "error" || v["status"] == "failed" {
@@ -59,15 +65,13 @@ impl Parser {
         let action = match kind {
             "agent_message" => {
                 // Item updates are full snapshots. Only send finished commentary as a delta.
-                let mut delta = String::new();
-                if v["phase"] == "final_answer" {
-                    if let Some(text) = text(v, "text") {
-                        self.final_answer = text;
-                    }
-                } else if done {
-                    delta = text(v, "text").unwrap_or_default();
+                if !done {
+                    Action::Message(String::new(), None)
+                } else if v["phase"] == "final_answer" {
+                    Action::FinalAnswer(v["text"].as_str().unwrap_or_default().into())
+                } else {
+                    Action::Message(v["text"].as_str().unwrap_or_default().into(), None)
                 }
-                Action::Message(delta, None)
             }
             "command_execution" => {
                 let code = v["exit_code"].as_i64().and_then(|n| i32::try_from(n).ok());
@@ -82,23 +86,9 @@ impl Parser {
             "todo_list" => {
                 // A plan can stay open for the whole turn. Each revision takes effect now.
                 outcome = StepOutcome::Done;
-                let mut current = false;
-                let mut steps = vec![];
-                for item in v["items"].as_array()? {
-                    let Some(title) = text(item, "text") else {
-                        continue;
-                    };
-                    let status = if item["completed"] == true {
-                        ChecklistStatus::Done
-                    } else if current {
-                        ChecklistStatus::Pending
-                    } else {
-                        current = true;
-                        ChecklistStatus::InProgress
-                    };
-                    steps.push(ChecklistItem { title, status });
-                }
-                Action::Plan(steps)
+                Action::Plan(plan(v["items"].as_array()?.iter().filter_map(|item| {
+                    Some((text(item, "text")?, item["completed"] == true))
+                })))
             }
             "file_change" => {
                 let changes = array(&v["changes"])
@@ -139,4 +129,67 @@ fn unwrap_shell(command: &str) -> String {
         return body.to_owned();
     }
     command.to_owned()
+}
+
+fn plan(items: impl Iterator<Item = (String, bool)>) -> Vec<ChecklistItem> {
+    let mut current = false;
+    items
+        .map(|(title, done)| {
+            let status = if done {
+                ChecklistStatus::Done
+            } else if current {
+                ChecklistStatus::Pending
+            } else {
+                current = true;
+                ChecklistStatus::InProgress
+            };
+            ChecklistItem { title, status }
+        })
+        .collect()
+}
+
+fn task(line: &str) -> Option<(String, bool)> {
+    let item = line
+        .trim_start()
+        .strip_prefix(['-', '*'])?
+        .strip_prefix(' ')?
+        .trim_start();
+    let (mark, title) = item.split_once("] ")?;
+    let done = match mark {
+        "[x" | "[X" => true,
+        "[ " => false,
+        _ => return None,
+    };
+    let title = title.trim();
+    (!title.is_empty()).then(|| (title.into(), done))
+}
+
+// Only contiguous blocks count. A single checkbox is ordinary prose.
+pub(crate) fn markdown_plan(text: &mut String) -> Option<Vec<ChecklistItem>> {
+    if !text.contains("] ") {
+        return None;
+    }
+    let mut lines = text.split_inclusive('\n').peekable();
+    let mut prose = String::new();
+    let mut latest = None;
+    while let Some(line) = lines.next() {
+        let Some(first) = task(line) else {
+            prose.push_str(line);
+            continue;
+        };
+        let mut items = vec![first];
+        while let Some(next) = lines.peek().and_then(|s| task(s)) {
+            items.push(next);
+            lines.next();
+        }
+        if items.len() < 2 {
+            prose.push_str(line);
+        } else {
+            latest = Some(plan(items.into_iter()));
+        }
+    }
+    if latest.is_some() {
+        *text = prose;
+    }
+    latest
 }

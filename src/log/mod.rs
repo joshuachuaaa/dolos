@@ -1,5 +1,6 @@
 mod agy;
 mod codex;
+pub(crate) use codex::markdown_plan;
 
 pub use agy::{ErrEvent, parse_err_line};
 use serde_json::Value;
@@ -79,6 +80,7 @@ pub struct Step {
 
 pub enum Action {
     Message(String, Option<u64>),
+    FinalAnswer(String),
     Tool(String, String),
     Plan(Vec<ChecklistItem>),
     Task(String, Option<(u64, bool)>),
@@ -91,6 +93,7 @@ pub enum StepOutcome {
     Done,
     ExitCode(i32),
     Terminated,
+    Interrupted,
     Error(String),
 }
 
@@ -110,12 +113,12 @@ pub enum ChecklistStatus {
 }
 
 fn text(v: &Value, key: &str) -> Option<String> {
-    v[key].as_str().map(str::to_owned)
+    v[key].as_str().map(clean)
 }
 
 fn message(v: &Value) -> Option<String> {
     v.as_str()
-        .map(str::to_owned)
+        .map(clean)
         .or_else(|| text(v, "message"))
         .or_else(|| text(v, "type"))
 }
@@ -133,4 +136,52 @@ fn tokens(v: &Value) -> Option<u64> {
     usage
         .is_object()
         .then(|| output.saturating_add(thinking.unwrap_or_default()))
+}
+
+// Consume entire terminal sequences, including OSC links and string controls.
+// Only LF has layout meaning. Run this after assembling streamed text deltas.
+pub fn clean(text: &str) -> String {
+    if !text.chars().any(char::is_control) {
+        return text.into();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let control = match c {
+            '\n' => {
+                out.push('\n');
+                continue;
+            }
+            '\t' => {
+                out.push(' ');
+                continue;
+            }
+            '\x1b' => chars.next().unwrap_or_default(),
+            '\u{80}'..='\u{9f}' => char::from(c as u8 - 0x40),
+            c if c.is_control() => continue,
+            c => {
+                out.push(c);
+                continue;
+            }
+        };
+        match control {
+            '[' => {
+                chars.find(|c| ('@'..='~').contains(c));
+            }
+            ']' | 'P' | 'X' | '^' | '_' => {
+                while let Some(c) = chars.next() {
+                    if matches!(c, '\x07' | '\u{9c}')
+                        || c == '\x1b' && chars.next_if_eq(&'\\').is_some()
+                    {
+                        break;
+                    }
+                }
+            }
+            ' '..='/' => {
+                chars.find(|c| !(' '..='/').contains(c));
+            }
+            _ => (),
+        }
+    }
+    out
 }

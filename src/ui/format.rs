@@ -1,8 +1,10 @@
 use super::*;
+use unicode_segmentation::UnicodeSegmentation;
 
 pub(super) fn badge(status: JobStatus) -> Line<'static> {
     use JobStatus::*;
     let (name, color) = match status {
+        Unavailable => ("unavailable", Red),
         Working => ("working", Cyan),
         RunningCommand => ("running command", LightBlue),
         WaitingOnBackground => ("waiting on bg", Magenta),
@@ -22,9 +24,9 @@ pub(super) fn duration(d: Duration) -> String {
     match (s / 3600, s / 60 % 60, s % 60) {
         (0, 0, s) => format!("{s}s"),
         (0, m, 0) => format!("{m}m"),
-        (0, m, s) => format!("{m}m {s}s"),
+        (0, m, s) => format!("{m}m{s}s"),
         (h, 0, _) => format!("{h}h"),
-        (h, m, _) => format!("{h}h {m:02}m"),
+        (h, m, _) => format!("{h}h{m:02}m"),
     }
 }
 
@@ -50,38 +52,63 @@ pub(super) fn metadata(job: &JobState, now: SystemTime) -> (String, String, Stri
 }
 
 pub(super) fn truncate(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return text.into();
-    }
     if width == 0 {
         return String::new();
     }
-    text.chars().take(width - 1).chain(['…']).collect()
-}
-
-pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
-    let mut lines = vec![];
-    let mut line = String::new();
-    let mut len = 0;
-    for word in text.split_whitespace() {
-        let n = word.chars().count();
-        if len > 0 && len + 1 + n > width {
-            lines.push(std::mem::take(&mut line));
-            len = 0;
+    let mut used = 0;
+    let mut cut = 0;
+    for (i, g) in text.grapheme_indices(true) {
+        used += g.width();
+        if used > width {
+            return format!("{}…", &text[..cut]);
         }
-        if len > 0 {
-            line.push(' ');
-            len += 1;
-        }
-        for ch in word.chars() {
-            if len == width {
-                lines.push(std::mem::take(&mut line));
-                len = 0;
-            }
-            line.push(ch);
-            len += 1;
+        if used < width {
+            cut = i + g.len();
         }
     }
-    lines.push(line);
-    lines
+    text.into()
+}
+
+pub(super) fn pad(text: &str, width: usize) -> String {
+    let mut text = truncate(text, width);
+    text.push_str(&" ".repeat(width.saturating_sub(text.width())));
+    text
+}
+
+// Byte ranges let history keep line breaks without copying or styling text.
+// The grid takes only its first few rows, even for a single very long word.
+pub(super) fn wrap(text: &str, width: usize) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    let mut pos = 0;
+    std::iter::from_fn(move || {
+        if pos >= text.len() {
+            return None;
+        }
+        let start = pos;
+        let mut used = 0;
+        let mut space = None;
+        for (i, g) in text[start..].grapheme_indices(true) {
+            let at = start + i;
+            if g == "\n" {
+                pos = at + 1;
+                return Some(start..at);
+            }
+            if g == " " && i > 0 {
+                space = Some(at);
+            }
+            used += g.width();
+            if used > width {
+                let end = space.unwrap_or(if i == 0 { at + g.len() } else { at });
+                pos = end;
+                while text[pos..].starts_with(' ') {
+                    pos += 1;
+                }
+                if text[pos..].starts_with('\n') {
+                    pos += 1;
+                }
+                return Some(start..end);
+            }
+        }
+        pos = text.len();
+        Some(start..pos)
+    })
 }

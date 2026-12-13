@@ -12,6 +12,7 @@ pub const STALL_THRESHOLD: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobStatus {
+    Unavailable,
     Working,
     RunningCommand,
     WaitingOnBackground,
@@ -39,6 +40,7 @@ pub enum HistoryEntry {
 pub struct FailedCommand {
     pub command: String,
     pub exit_code: i32,
+    original: (Option<String>, String),
     pub failed_at: Option<SystemTime>,
 }
 
@@ -61,6 +63,7 @@ struct Run {
     duration: Option<Duration>,
     ended: bool,
     stop: Option<String>,
+    answer: Option<usize>,
     waiting: Option<usize>,
     messages: HashMap<u64, String>,
     writing: Option<(u64, Option<SystemTime>)>,
@@ -80,8 +83,11 @@ pub struct JobState {
     pub checklist: Vec<ChecklistItem>,
     pub latest_status: Option<String>,
     pub last_failed: Option<FailedCommand>,
+    pub unavailable: Option<String>,
+    pub warning: Option<String>,
     pub changed_files: Option<usize>,
     pub history: Vec<HistoryEntry>,
+    pub(crate) layout: std::cell::RefCell<crate::ui::HistoryIndex>,
     run: Run,
     totals: HashMap<String, Totals>,
 }
@@ -102,7 +108,7 @@ impl JobState {
             .unwrap_or("unknown")
             .to_owned();
         Self {
-            name,
+            name: clean(&name),
             log_path,
             ..Self::default()
         }
@@ -131,6 +137,7 @@ impl JobState {
             .and_then(|(t, start)| t.duration_since(start).ok());
         match event {
             LogEvent::Init { id, model, cwd } => {
+                self.interrupt();
                 self.run_count += 1;
                 self.run = Run {
                     start: now,
@@ -139,9 +146,7 @@ impl JobState {
                 if id.is_some() || self.worker() == Worker::Codex {
                     self.conversation_id = id;
                 }
-                if cwd.is_some() {
-                    self.cwd = cwd;
-                }
+                self.cwd = cwd;
                 self.model = model.as_deref().map(Model::agy);
                 self.checklist.clear();
                 self.latest_status = None;
@@ -155,14 +160,18 @@ impl JobState {
                 }
                 self.run.waiting = None;
                 // Moving on before a command finishes makes it a background task.
-                for tool in &mut self.run.open {
-                    if tool.is_command && tool.step_index != step.index {
-                        tool.background = true;
+                if !self.run.steps.contains_key(&step.index) {
+                    for tool in &mut self.run.open {
+                        if tool.is_command {
+                            tool.background = true;
+                        }
                     }
                 }
                 match step.action {
                     Action::Other => {}
-                    Action::Message(..) => self.message(step, now, elapsed),
+                    Action::Message(..) | Action::FinalAnswer(_) => {
+                        self.message(step, now, elapsed)
+                    }
                     _ => self.tool(step, now, elapsed),
                 }
             }
@@ -171,8 +180,10 @@ impl JobState {
     }
 
     fn message(&mut self, step: Step, now: Option<SystemTime>, elapsed: Option<Duration>) {
-        let Action::Message(delta, usage) = step.action else {
-            return;
+        let (delta, usage, answer) = match step.action {
+            Action::Message(delta, usage) => (delta, usage, false),
+            Action::FinalAnswer(text) => (text, None, true),
+            _ => return,
         };
         let index = step.index;
         let run = &mut self.run;
@@ -190,7 +201,22 @@ impl JobState {
             run.writing = None;
         }
         if let Some(text) = run.messages.remove(&index).filter(|s| !s.trim().is_empty()) {
-            self.latest_status = Some(first_line(&text));
+            let mut text = clean(&text);
+            if step.completed_item.as_deref() == Some("agent_message") {
+                if let Some(plan) = markdown_plan(&mut text) {
+                    self.checklist = plan;
+                }
+                if text.trim().is_empty() {
+                    return;
+                }
+            }
+            if answer {
+                // A torn turn.completed must not hide an already complete answer.
+                run.answer = Some(self.history.len());
+            }
+            if !answer || self.latest_status.is_none() {
+                self.latest_status = Some(first_line(&text));
+            }
             let entry = HistoryEntry::StatusMessage(elapsed, text.trim().into());
             self.history.push(entry);
         }
@@ -222,10 +248,29 @@ impl JobState {
         self.totals.entry(key).or_default()
     }
 
+    fn interrupt(&mut self) {
+        for &i in self.run.steps.values() {
+            if let HistoryEntry::Step(step) = &mut self.history[i] {
+                if step.outcome == StepOutcome::Running {
+                    step.outcome = StepOutcome::Interrupted;
+                }
+            }
+        }
+        self.run.open.clear();
+        self.run.steps.clear();
+    }
+
     fn end_run(&mut self, elapsed: Option<Duration>, reason: Option<String>) {
+        self.interrupt();
         self.run.duration = elapsed;
         self.run.ended = true;
-        self.run.open.clear();
+        if self.worker() == Worker::Codex {
+            for item in &mut self.checklist {
+                if item.status == ChecklistStatus::InProgress {
+                    item.status = ChecklistStatus::Pending;
+                }
+            }
+        }
         self.run.writing = None;
         self.run.waiting = None;
         self.run.stop = reason;
@@ -251,6 +296,14 @@ impl JobState {
         };
         self.end_run(elapsed, reason);
         report.response = report.response.trim().to_owned();
+        if report.response.is_empty()
+            && self.run.answer == self.history.len().checked_sub(1)
+            && matches!(self.history.last(), Some(HistoryEntry::StatusMessage(..)))
+        {
+            if let Some(HistoryEntry::StatusMessage(_, text)) = self.history.pop() {
+                report.response = text;
+            }
+        }
         let response = &report.response;
         // Some workers repeat a long streamed message in the report.
         if matches!(self.history.last(), Some(HistoryEntry::StatusMessage(_, text))
@@ -262,6 +315,7 @@ impl JobState {
             self.latest_status
                 .get_or_insert_with(|| first_line(response));
         }
+        self.layout.get_mut().truncate(self.history.len());
         self.history
             .push(HistoryEntry::FinalReport(elapsed, report));
     }

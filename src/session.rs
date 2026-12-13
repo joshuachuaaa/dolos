@@ -1,5 +1,5 @@
 use crate::model::Model;
-use crate::watch::tail;
+use crate::tail::{Tail, regular};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
@@ -28,6 +28,7 @@ fn rollouts(root: PathBuf) -> impl Iterator<Item = PathBuf> {
 pub(crate) struct Sessions {
     root: Option<PathBuf>,
     files: HashMap<PathBuf, Session>,
+    paths: HashMap<String, PathBuf>,
     pub demo_end: Option<SystemTime>,
 }
 
@@ -42,7 +43,9 @@ impl Sessions {
         if let Some(root) = sessions.root.clone().filter(|_| demo) {
             for path in rollouts(root) {
                 let mut session = Session::default();
-                session.read(&path);
+                if session.read(&path).is_err() {
+                    continue;
+                }
                 sessions.demo_end = sessions
                     .demo_end
                     .max(session.turns.last().and_then(|t| t.last));
@@ -56,23 +59,30 @@ impl Sessions {
         if id.is_empty() {
             return None;
         }
-        let suffix = format!("-{id}.jsonl");
-        let matches = |path: &PathBuf| path.to_string_lossy().ends_with(&suffix);
-        let path = self
-            .files
-            .keys()
-            .find(|p| matches(p))
-            .cloned()
-            .or_else(|| rollouts(self.root.clone()?).find(matches))?;
+        if !self.paths.contains_key(id) {
+            let suffix = format!("-{id}.jsonl");
+            let matches = |path: &PathBuf| path.to_string_lossy().ends_with(&suffix);
+            let path = self
+                .files
+                .keys()
+                .find(|p| matches(p))
+                .cloned()
+                .or_else(|| rollouts(self.root.clone()?).find(matches))?;
+            self.paths.insert(id.to_owned(), path);
+        }
+        let path = &self.paths[id];
         let session = self.files.entry(path.clone()).or_default();
-        session.read(&path);
+        if session.read(path).is_err() {
+            self.paths.remove(id);
+            return None;
+        }
         Some(session)
     }
 }
 
 #[derive(Default)]
 pub(crate) struct Session {
-    offset: u64,
+    tail: Tail,
     settings: Value,
     context: Value,
     pub turns: Vec<Turn>,
@@ -98,22 +108,19 @@ fn millis(value: &Value) -> Option<SystemTime> {
 }
 
 impl Session {
-    fn read(&mut self, path: &Path) {
-        let old = self.offset;
-        let Ok((meta, lines)) = tail(path, &mut self.offset) else {
-            return;
-        };
-        if meta.len() < old {
-            *self = Self {
-                offset: self.offset,
-                ..Self::default()
-            };
+    fn read(&mut self, path: &Path) -> std::io::Result<()> {
+        let (file, meta) = regular(path)?;
+        if self.tail.reset_needed(&file, &meta)? {
+            *self = Self::default();
         }
-        for line in lines.lines() {
+        let mut tail = std::mem::take(&mut self.tail);
+        tail.read(file, &meta, false, |line| {
             if let Ok(event) = serde_json::from_str::<Value>(line) {
                 self.record(event);
             }
-        }
+        })?;
+        self.tail = tail;
+        Ok(())
     }
 
     fn record(&mut self, event: Value) {
@@ -151,7 +158,10 @@ impl Session {
         match message {
             Some("item_completed") => {
                 let kind = payload["item"]["type"].as_str().unwrap_or_default();
-                if !matches!(kind, "Reasoning" | "UserMessage" | "ContextCompaction") {
+                if !matches!(
+                    kind,
+                    "Reasoning" | "UserMessage" | "ContextCompaction" | "ImageView" | "Extension"
+                ) {
                     turn.items.push(Item {
                         kind: kind.into(),
                         start,
@@ -169,7 +179,7 @@ impl Session {
             self.context[key]
                 .as_str()
                 .or_else(|| self.settings[fallback].as_str())
-                .map(str::to_owned)
+                .map(crate::log::clean)
         };
         Some(Model {
             name: field("model", "model")?,

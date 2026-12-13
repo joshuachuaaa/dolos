@@ -62,8 +62,10 @@ fn demo_has_four_jobs_and_colours_are_opt_in() {
         "Finished",
         "✓ guide-refresh [codex]",
         "atlas-mini high normal",
-        "7m  ended 0s ago",
+        "7m  ended 1m35s ago",
         "✗ schema-check [agy]",
+        "2m4s  ended 4m12s ago",
+        "▶ Check row numbers in error messages",
         "refused read_file",
         "4 jobs",
     ] {
@@ -132,7 +134,7 @@ fn finished_workers_with_the_same_name_keep_their_own_results_and_worktrees() {
     assert!(grid.contains("atlas-code-2 max fast"), "{grid}");
     assert!(grid.contains("2 jobs"));
     let mut watcher = Watcher::new(vec![dir.0.clone()], true);
-    watcher.poll(UNIX_EPOCH, &mut 0);
+    watcher.poll(UNIX_EPOCH, &mut 0).unwrap();
     for job in &watcher.jobs {
         assert_eq!(job.worktree_name().as_deref(), Some("manual-preview"));
     }
@@ -159,7 +161,7 @@ fn timed_grid(name: &str, session: &str) -> String {
     }
     fs::write(dir.join("job.codex.jsonl"), TIMING).unwrap();
     let mut watcher = Watcher::new(vec![dir], true);
-    watcher.poll(UNIX_EPOCH, &mut 0);
+    watcher.poll(UNIX_EPOCH, &mut 0).unwrap();
     let now = UNIX_EPOCH + Duration::from_secs(35);
     let job = &watcher.jobs[0];
     let grid = render_to_string(&watcher.jobs, &ViewState::default(), now, 120, 14, false);
@@ -175,9 +177,9 @@ fn timed_grid(name: &str, session: &str) -> String {
 fn codex_replay_times_overlapping_commands_by_completion_order() {
     let text = timed_grid("timing", SESSION);
     for expected in [
-        "run 1m 15s",
+        "run 1m15s",
         "Now: make test (35s)",
-        "Bg:  make docs (1m 10s)",
+        "Bg:  make docs (1m10s)",
         "Fail: make check (exit 1, 55s ago)",
         "+00:02 run_command  make check",
         "17.2s   exit 1",
@@ -356,13 +358,13 @@ fn resuming_the_same_log_moves_it_back_to_the_grid() {
         let mut watcher = Watcher::new(vec![path.clone()], true);
         let mut view = ViewState::default();
         let now = std::time::SystemTime::now();
-        watcher.poll(now, &mut view.selected);
+        watcher.poll(now, &mut view.selected).unwrap();
         let done = render_to_string(&watcher.jobs, &view, now, 120, 14, false);
         assert!(done.contains(" Finished "));
         assert!(!done.contains("Fail:"));
         let mut log = fs::OpenOptions::new().append(true).open(path).unwrap();
         writeln!(log, "{}", data[split..].lines().next().unwrap()).unwrap();
-        watcher.poll(now, &mut view.selected);
+        watcher.poll(now, &mut view.selected).unwrap();
         let active = render_to_string(&watcher.jobs, &view, now, 120, 14, false);
         assert!(active.contains("(#2)"));
         assert!(active.contains("Now: thinking"));
@@ -498,4 +500,232 @@ fn shorten_command_handles_chained_wrappers_and_external_paths() {
 fn shorten_command_handles_multiline_wrappers() {
     let cmd = "umask 027\nexport BUILD_DIR=/tmp/example\nMODE=fast timeout 45 nice -n 5 heavy-run make check";
     assert_eq!(shorten_command(cmd, None), "MODE=fast make check");
+}
+
+#[test]
+fn rollout_only_records_do_not_break_timing() {
+    let extra = SESSION.replace("ContextCompaction", "ImageView");
+    let records = extra.replace("Reasoning", "Extension");
+    let text = timed_grid("images", &records);
+    assert!(
+        text.contains("Fail: make check (exit 1, 55s ago)"),
+        "{text}"
+    );
+    assert!(text.contains("Now: make test (35s)"));
+}
+
+#[test]
+fn late_sessions_and_appended_settings_are_picked_up_without_a_resume() {
+    let tmp = Scratch::new("late");
+    let dir = tmp.0.join("examples/demo");
+    let day = dir.join("sessions/2026/01/07");
+    fs::create_dir_all(&day).unwrap();
+    fs::write(dir.join("job.codex.jsonl"), TIMING).unwrap();
+    let mut w = Watcher::new(vec![dir], true);
+    w.poll(UNIX_EPOCH, &mut 0).unwrap();
+    assert!(w.jobs[0].model.is_none());
+    let path = day.join("rollout-example-clock.jsonl");
+    let settings = |model: &str, tier: &str| {
+        format!(
+            "{}\n",
+            serde_json::json!({"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":model,"service_tier":tier}}})
+        )
+    };
+    fs::write(&path, settings("first", "priority")).unwrap();
+    w.poll(UNIX_EPOCH + Duration::from_secs(1), &mut 0).unwrap();
+    assert_eq!(w.jobs[0].model.as_ref().unwrap().label(), "first fast");
+    let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
+    file.write_all(settings("second", "default").as_bytes())
+        .unwrap();
+    w.poll(UNIX_EPOCH + Duration::from_secs(2), &mut 0).unwrap();
+    assert_eq!(w.jobs[0].model.as_ref().unwrap().label(), "second normal");
+    writeln!(
+        file,
+        r#"{{"type":"turn_context","payload":{{"model":"third","effort":"high"}}}}"#
+    )
+    .unwrap();
+    w.poll(UNIX_EPOCH + Duration::from_secs(3), &mut 0).unwrap();
+    assert_eq!(
+        w.jobs[0].model.as_ref().unwrap().label(),
+        "third high normal"
+    );
+}
+
+#[test]
+fn git_counts_individual_untracked_paths_and_times_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = Scratch::new("status");
+    let repo = tmp.0.join("tree");
+    fs::create_dir_all(repo.join("new")).unwrap();
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .arg(&repo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    for i in 0..3 {
+        fs::write(repo.join(format!("new/{i}.txt")), "").unwrap();
+    }
+    fs::write(tmp.0.join("job.agy.jsonl"), "{\"event\":\"init\"}\n").unwrap();
+    fs::write(tmp.0.join("job.cwd"), repo.to_str().unwrap()).unwrap();
+    assert!(snapshot(&tmp.0, &["--snapshot"]).contains("3 files"));
+    let git = tmp.0.join("git");
+    fs::write(
+        &git,
+        "#!/bin/sh\necho $$ > \"$HOME/pid\"\nexec /bin/sleep 5\n",
+    )
+    .unwrap();
+    fs::set_permissions(git, fs::Permissions::from_mode(0o755)).unwrap();
+    let start = std::time::Instant::now();
+    let output = Command::new(env!("CARGO_BIN_EXE_dolos"))
+        .env("PATH", tmp.0.canonicalize().unwrap())
+        .env("HOME", &tmp.0)
+        .arg("--snapshot")
+        .arg(&tmp.0)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(start.elapsed() < Duration::from_secs(2));
+    let pid = fs::read_to_string(tmp.0.join("pid")).unwrap();
+    assert!(!Path::new("/proc").join(pid.trim()).exists());
+}
+
+#[test]
+fn controls_never_reach_layout_or_snapshot_text() {
+    let tmp = Scratch::new("controls");
+    let escape = "\x1b[31m\x1b]52;c;secret\x07\u{9b}2J\0\x1bPsecret\x1b\\";
+    let field = |s: &str| format!("{escape}{s}\x1b[0m");
+    let log = [
+        serde_json::json!({"event":"init","cwd":field("tree"),"model":field("model")}),
+        serde_json::json!({"event":"step_update","step_index":0,"step_type":"tool","state":"DONE","tool_name":"update_steps","tool_info":{"parameters":{"steps":[{"title":field("checklist")}]}}}),
+        serde_json::json!({"event":"step_update","step_index":1,"step_type":"agent_response","state":"ACTIVE","text_delta":"first\n\u{1b}["}),
+        serde_json::json!({"event":"step_update","step_index":1,"step_type":"agent_response","state":"DONE","text_delta":"32msecond"}),
+        serde_json::json!({"event":"step_update","step_index":2,"step_type":"tool","state":"ACTIVE","tool_name":"run_command","tool_info":{"parameters":{"command":field("make")}}}),
+    ];
+    fs::write(
+        tmp.0.join("\x1b[31mjob.agy.jsonl"),
+        log.iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+    let grid = snapshot(&tmp.0, &["--snapshot"]);
+    let detail = snapshot(&tmp.0, &["--snapshot-detail", "job"]);
+    for text in [&grid, &detail] {
+        assert!(!text.chars().any(|c| c.is_control() && c != '\n'));
+        for expected in ["tree", "model", "first", "make"] {
+            assert!(text.contains(expected), "{text}");
+        }
+        for hidden in ["secret", "[31m", "[32m", "2J"] {
+            assert!(!text.contains(hidden), "{text}");
+        }
+    }
+    assert!(grid.contains("checklist"));
+    assert!(detail.contains("second"));
+}
+
+#[test]
+fn snapshots_wrap_whole_graphemes_and_reserve_the_exit_code() {
+    use unicode_width::UnicodeWidthStr;
+    let tmp = Scratch::new("wide");
+    let wide = "界".repeat(22);
+    let accents = "e\u{301}".repeat(30);
+    let path = tmp.0.join("job.codex.jsonl");
+    let message = |s: String| serde_json::json!({"type":"item.completed","item":{"type":"agent_message","id":1,"text":s}});
+    let cmd = serde_json::json!({"type":"item.completed","item":{"type":"command_execution","id":2,"command":format!("echo {wide}"),"exit_code":17}});
+    fs::write(&path, format!("{}\n{cmd}\n", message(format!("{wide}END")))).unwrap();
+    for (args, w) in [
+        (vec!["--snapshot", "--size", "40x12"], 40),
+        (vec!["--snapshot-detail", "job", "--size", "64x12"], 64),
+    ] {
+        let frame = snapshot(&tmp.0, &args);
+        assert!(
+            frame.contains("END") && frame.contains("exit 17"),
+            "{frame}"
+        );
+        assert!(frame.lines().all(|l| l.width() <= w), "{frame}");
+        assert_eq!(
+            frame
+                .lines()
+                .filter(|l| !l.contains("exit"))
+                .map(|l| l.matches('界').count())
+                .sum::<usize>(),
+            22
+        );
+    }
+    fs::write(path, message(accents.clone()).to_string()).unwrap();
+    assert!(snapshot(&tmp.0, &["--snapshot", "--size", "40x10"]).contains(&accents));
+}
+
+#[test]
+fn tiny_layout_and_cli_errors_are_explicit() {
+    use std::os::unix::ffi::OsStrExt;
+    let demo = snapshot(
+        Path::new("examples/demo"),
+        &["--snapshot", "--size", "20x6"],
+    );
+    assert!(
+        demo.contains("csv-reader run") && demo.contains("cache-"),
+        "{demo}"
+    );
+    let tmp = Scratch::new("cli");
+    for name in ["a.agy.jsonl", "a.codex.jsonl"] {
+        fs::write(tmp.0.join(name), "").unwrap();
+    }
+    for args in [
+        vec!["--snapshot-detail", "a"],
+        vec!["--snapshot", "--size", "65535x65535"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_dolos"))
+            .args(args)
+            .arg(&tmp.0)
+            .output()
+            .unwrap();
+        assert!(matches!(output.status.code(), Some(1 | 2)));
+    }
+    assert!(snapshot(&tmp.0, &["--snapshot-detail", "a.codex.jsonl"]).contains("a [codex]"));
+    let output = Command::new(env!("CARGO_BIN_EXE_dolos"))
+        .arg(std::ffi::OsStr::from_bytes(b"bad\xff"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn older_wait_notices_never_replace_the_result() {
+    let tmp = Scratch::new("old-stderr");
+    let path = tmp.0.join("test.agy.jsonl");
+    fs::write(
+        &path,
+        "{\"event\":\"result\",\"status\":\"SUCCESS\",\"response\":\"All done.\"}\n",
+    )
+    .unwrap();
+    let err = path.with_extension("err");
+    fs::write(&err, "root agent idle; waiting for 1 background task\n").unwrap();
+    fs::File::open(err)
+        .unwrap()
+        .set_modified(UNIX_EPOCH)
+        .unwrap();
+    let grid = snapshot(&tmp.0, &["--snapshot"]);
+    assert!(
+        grid.contains("All done.") && !grid.contains("waiting for"),
+        "{grid}"
+    );
+}
+
+#[test]
+fn closed_stdout_is_a_normal_exit() {
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+    let (output, reader) = UnixStream::pair().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_dolos"))
+        .args(["--snapshot", "examples/demo"])
+        .stdout(OwnedFd::from(output))
+        .status()
+        .unwrap();
+    assert!(status.success());
 }
