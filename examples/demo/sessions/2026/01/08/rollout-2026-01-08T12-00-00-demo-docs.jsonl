@@ -1,2 +1,7 @@
+{"timestamp":"2026-01-08T12:00:00.000Z","type":"event_msg","payload":{"type":"task_started"}}
 {"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"atlas-mini","reasoning_effort":"high","service_tier":"default"}}}
 {"type":"turn_context","payload":{"model":"atlas-mini","effort":"high"}}
+{"timestamp":"2026-01-08T12:06:33.000Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1767873948000,"completed_at_ms":1767873993000,"item":{"type":"CommandExecution"}}}
+{"timestamp":"2026-01-08T12:06:39.000Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1767873999000,"completed_at_ms":1767873999000,"item":{"type":"TodoList"}}}
+{"timestamp":"2026-01-08T12:07:00.000Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1767874015000,"completed_at_ms":1767874020000,"item":{"type":"AgentMessage"}}}
+{"timestamp":"2026-01-08T12:07:00.000Z","type":"event_msg","payload":{"type":"task_complete"}}

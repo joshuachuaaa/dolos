@@ -16,30 +16,34 @@ pub fn grid_dimensions(count: usize, area: Rect) -> (usize, usize) {
 
 pub(super) fn draw(
     frame: &mut Frame,
-    area: Rect,
+    board: &Board,
     jobs: &[JobState],
-    view: &ViewState,
+    expected: &Expectations,
     now: SystemTime,
 ) {
-    if jobs.is_empty() {
-        let block = Block::bordered().title(" dolos ").dark_gray();
-        let message = "\n  Waiting for *.agy.jsonl or *.codex.jsonl job logs...";
-        frame.render_widget(Paragraph::new(message).dark_gray().block(block), area);
+    let area = board.grid;
+    if board.active == 0 {
+        let message = if jobs.is_empty() {
+            "  No jobs in progress. Waiting for *.agy.jsonl or *.codex.jsonl logs…"
+        } else {
+            "  No jobs in progress."
+        };
+        frame.render_widget(message.dark_gray(), area);
         return;
     }
-    let selected = view.selected;
-    let (cols, rows) = grid_dimensions(jobs.len(), area);
-    let first = (selected / cols).saturating_sub(rows - 1);
+    let active = &board.order[..board.active];
+    let (cols, rows) = grid_dimensions(active.len(), area);
+    let first = (board.cursor.min(active.len() - 1) / cols).saturating_sub(rows - 1);
     let layout = Layout::vertical(vec![Ratio(1, rows as u32); rows]);
     let columns = Layout::horizontal(vec![Ratio(1, cols as u32); cols]);
     for (r, &row) in layout.split(area).iter().enumerate() {
         for (c, &cell) in columns.split(row).iter().enumerate() {
             let i = (first + r) * cols + c;
-            let Some(job) = jobs.get(i) else { return };
+            let Some(&index) = active.get(i) else { return };
+            let job = &jobs[index];
             let status = job.status_at(now);
             let color = match status {
-                _ if i == selected => Cyan,
-                JobStatus::Stopped => Red,
+                _ if i == board.cursor => Cyan,
                 JobStatus::Stalled => Yellow,
                 _ => DarkGray,
             };
@@ -47,12 +51,12 @@ pub(super) fn draw(
             let budget = (cell.width as usize).saturating_sub(badge.width() + 5);
             let block = Block::bordered()
                 .border_style(color)
-                .title(title(job, i == selected, budget))
+                .title(title(job, i == board.cursor, budget))
                 .title_top(badge);
             let inner = block.inner(cell);
             frame.render_widget(block, cell);
             if inner.width >= 4 && inner.height > 0 {
-                let lines = panel(job, now, status, inner, &view.expected);
+                let lines = panel(job, now, status, inner, expected);
                 frame.render_widget(Paragraph::new(lines), inner);
             }
         }
@@ -144,9 +148,7 @@ fn panel(
 ) -> Vec<Line<'static>> {
     let (w, h) = (area.width as usize, area.height as usize);
     let style = match status {
-        JobStatus::Stopped => Style::new().red().bold(),
         JobStatus::Stalled => Style::new().yellow().bold(),
-        JobStatus::Finished => Green.into(),
         _ => White.into(),
     };
     let action = job.current_action(now);
@@ -157,8 +159,8 @@ fn panel(
     let mut lines = vec![stats(job, now, w, expected), action];
     let bg = job.background_tasks();
     for t in bg.iter().take(2) {
-        let age = now.duration_since(t.started_at).unwrap_or_default();
-        let suffix = time(age).magenta();
+        let age = t.started_at.and_then(|t| now.duration_since(t).ok());
+        let suffix = age.map(time).unwrap_or_default().magenta();
         lines.push(row(w, "Bg:  ".magenta(), &t.command, White.into(), suffix));
     }
     if bg.len() > 2 {
@@ -166,8 +168,12 @@ fn panel(
         lines.push(more.magenta().into());
     }
     if let Some(f) = &job.last_failed {
-        let ago = duration(now.duration_since(f.failed_at).unwrap_or_default());
-        let tail = format!(" (exit {}, {ago} ago)", f.exit_code).red().bold();
+        let ago = f
+            .failed_at
+            .and_then(|t| now.duration_since(t).ok())
+            .map(|d| format!(", {} ago", duration(d)))
+            .unwrap_or_default();
+        let tail = format!(" (exit {}{ago})", f.exit_code).red().bold();
         lines.push(row(w, "Fail: ".red().bold(), &f.command, Red.into(), tail));
     }
     let message = job.latest_status.as_deref().filter(|s| !s.is_empty());

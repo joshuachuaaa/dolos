@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"example-clock"}
+{"type":"item.started","item":{"type":"command_execution","id":"slow","command":"make check"}}
+{"type":"item.completed","item":{"type":"agent_message","id":"note","text":"Checking the build."}}
+{"type":"item.started","item":{"type":"command_execution","id":"docs","command":"make docs"}}
+{"type":"item.completed","item":{"type":"command_execution","id":"fast","command":"make list","exit_code":0}}
+{"type":"item.completed","item":{"type":"command_execution","id":"slow","exit_code":1}}
+{"type":"item.started","item":{"type":"command_execution","id":"next","command":"make test"}}

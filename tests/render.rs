@@ -1,5 +1,6 @@
 mod common;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, UNIX_EPOCH};
@@ -15,6 +16,7 @@ use dolos::job::{JobState, STALL_THRESHOLD};
 use dolos::ui::{
     ViewState, detail_max_scroll, draw, grid_dimensions, render_to_string, shorten_command,
 };
+use dolos::watch::Watcher;
 
 fn load_job(fixture: &str, name: &str, lines: usize, changed: usize) -> JobState {
     let mut job = replay(fixture, lines);
@@ -55,12 +57,19 @@ fn demo_has_four_jobs_and_colours_are_opt_in() {
     for text in [
         "[agy]",
         "[codex]",
-        "● finished",
-        "stopped: refused read_file",
+        "run 5m · atlas-code-2",
+        "make test-reader CASE=multiline (41s)",
+        "Finished",
+        "✓ guide-refresh [codex]",
+        "atlas-mini high normal",
+        "7m  ended 0s ago",
+        "✗ schema-check [agy]",
+        "refused read_file",
         "4 jobs",
     ] {
         assert!(plain.contains(text), "{plain}");
     }
+    assert!(!plain.contains("Fail:"));
     let ansi = snapshot(dir, &["--snapshot", "--ansi"]);
     assert!(ansi.contains("\x1b[38;5;"));
     assert!(ansi.contains("\x1b[0m"));
@@ -69,6 +78,9 @@ fn demo_has_four_jobs_and_colours_are_opt_in() {
         .map(|s| s.split_once('m').map_or(s, |(_, rest)| rest))
         .collect();
     assert_eq!(unstyled, plain);
+    let guide = snapshot(dir, &["--snapshot-detail", "guide-refresh"]);
+    assert!(guide.contains("+05:48 run_command  make docs-test"));
+    assert!(guide.contains("45.0s   exit 0"));
 }
 
 #[test]
@@ -94,7 +106,7 @@ fn effort_and_tier_flags_change_only_the_warning() {
 }
 
 #[test]
-fn mixed_workers_share_the_grid_and_prefer_the_cwd_file() {
+fn finished_workers_with_the_same_name_keep_their_own_results_and_worktrees() {
     let dir = Scratch::new("mixed");
     for file in [
         "agy/sample.agy.jsonl",
@@ -111,21 +123,93 @@ fn mixed_workers_share_the_grid_and_prefer_the_cwd_file() {
     let source = Path::new("tests/fixtures/codex/sessions/2026/01/07");
     fs::copy(source.join(file), sessions.join(file)).unwrap();
     let grid = snapshot(&dir.0, &["--snapshot", "--size", "160x16"]);
-    let titles = grid.lines().next().unwrap();
-    assert!(titles.contains("sample [agy] · manual-preview"), "{grid}");
-    assert!(titles.contains("sample [codex] · manual-preview"), "{grid}");
+    assert!(grid.contains("No jobs in progress."), "{grid}");
+    assert!(grid.contains("✓ sample [agy]"), "{grid}");
+    assert!(grid.contains("✓ sample [codex]"), "{grid}");
     assert!(grid.contains("Guide examples verified."));
-    assert!(grid.contains("Fail: test -f docs/faq.md (exit 1,"));
-    assert!(grid.contains("400 tok"));
-    assert!(
-        grid.contains("run 0s · atlas-code-2 max fast · last"),
-        "{grid}"
-    );
+    assert!(grid.contains("One broken link found."));
+    assert!(!grid.contains("Fail:"));
+    assert!(grid.contains("atlas-code-2 max fast"), "{grid}");
     assert!(grid.contains("2 jobs"));
+    let mut watcher = Watcher::new(vec![dir.0.clone()], true);
+    watcher.poll(UNIX_EPOCH, &mut 0);
+    for job in &watcher.jobs {
+        assert_eq!(job.worktree_name().as_deref(), Some("manual-preview"));
+    }
+    assert_eq!(watcher.jobs[1].tokens_used(), 400);
+}
+
+const TIMING: &str = include_str!("fixtures/codex/timing.codex.jsonl");
+const SESSION: &str = include_str!(
+    "fixtures/codex/sessions/2026/01/07/rollout-2026-01-07T12-00-00-example-clock.jsonl"
+);
+
+// A bundled session gives the watcher a deterministic clock without changing HOME.
+fn timed_grid(name: &str, session: &str) -> String {
+    let tmp = Scratch::new(name);
+    let dir = tmp.0.join("examples/demo");
+    let sessions = dir.join("sessions/2026/01/07");
+    fs::create_dir_all(&sessions).unwrap();
+    if !session.is_empty() {
+        fs::write(
+            sessions.join("rollout-2026-01-07T12-00-00-example-clock.jsonl"),
+            session,
+        )
+        .unwrap();
+    }
+    fs::write(dir.join("job.codex.jsonl"), TIMING).unwrap();
+    let mut watcher = Watcher::new(vec![dir], true);
+    watcher.poll(UNIX_EPOCH, &mut 0);
+    let now = UNIX_EPOCH + Duration::from_secs(35);
+    let job = &watcher.jobs[0];
+    let grid = render_to_string(&watcher.jobs, &ViewState::default(), now, 120, 14, false);
+    let history = dolos::ui::build_detail_lines(job, 120);
+    grid + &history
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[test]
-fn four_job_grid_fits_at_160x45() {
+fn codex_replay_times_overlapping_commands_by_completion_order() {
+    let text = timed_grid("timing", SESSION);
+    for expected in [
+        "run 1m 15s",
+        "Now: make test (35s)",
+        "Bg:  make docs (1m 10s)",
+        "Fail: make check (exit 1, 55s ago)",
+        "+00:02 run_command  make check",
+        "17.2s   exit 1",
+        "0ms   exit 0",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[test]
+fn missing_session_hides_codex_times() {
+    let text = timed_grid("missing", "");
+    assert!(text.contains("Now: make test"));
+    assert!(!text.contains("Now: make test ("));
+    assert!(text.contains("Bg:  make docs"));
+    assert!(!text.contains("Bg:  make docs ("));
+    assert!(text.contains("Fail: make check (exit 1)"));
+    assert!(!text.contains("+00:"));
+}
+
+#[test]
+fn mismatched_type_stops_pairing_even_if_the_next_command_matches() {
+    let session = SESSION.replacen("CommandExecution", "FileChange", 1);
+    let text = timed_grid("mismatch", &session);
+    assert!(text.contains("+00:05 ◆ Checking the build."));
+    assert!(text.contains("Fail: make check (exit 1)"));
+    assert!(!text.contains("Now: make test ("));
+    assert!(!text.contains("+00:02"));
+}
+
+#[test]
+fn only_work_in_progress_gets_panels() {
     let mut jobs = vec![
         load_job("finished.agy", "quote-tests", usize::MAX, 12),
         load_job("refused_read.agy", "config-check", usize::MAX, 3),
@@ -134,10 +218,7 @@ fn four_job_grid_fits_at_160x45() {
     ];
     let render_now = jobs[3].last_activity_at.unwrap() + STALL_THRESHOLD + Duration::from_secs(300);
     jobs[2].last_activity_at = Some(render_now - Duration::from_secs(40));
-    assert_eq!(
-        grid_dimensions(jobs.len(), Rect::new(0, 0, 160, 44)),
-        (2, 2)
-    );
+    assert_eq!(grid_dimensions(2, Rect::new(0, 0, 160, 40)), (2, 1));
 
     let view = ViewState::default();
     let backend = TestBackend::new(160, 45);
@@ -157,16 +238,16 @@ fn four_job_grid_fits_at_160x45() {
         );
     }
 
+    let (grid, finished) = text.split_once(" Finished ").unwrap();
+    assert!(!grid.contains("quote-tests"));
+    assert!(!grid.contains("config-check"));
+    assert!(!text.contains("Fail:"));
+    assert!(finished.contains("✓ quote-tests [agy]"));
+    assert!(finished.contains("✗ config-check [agy]"));
+    assert!(finished.contains("refused read_file"));
+    assert!(finished.contains("lumen-2-pro xhigh"));
+    assert!(finished.contains("Added cases for doubled quotes"));
     for expected in [
-        "quote-tests",
-        "text-encoder",
-        "lumen-2-pro xhigh",
-        "finished",
-        "12 files",
-        "config-check",
-        "config-reader",
-        "stopped",
-        "Fail:",
         "index-build",
         "image-index",
         "waiting on bg",
@@ -185,6 +266,10 @@ fn four_job_grid_fits_at_160x45() {
     }
 
     let buf = terminal.backend().buffer();
+    assert!((0..45u16).any(|y| (0..160u16).any(|x| {
+        let cell = &buf[(x, y)];
+        cell.symbol() == "✗" && cell.fg == Color::Red
+    })));
     let has_fg = |color: Color| (0..45u16).any(|y| (0..160u16).any(|x| buf[(x, y)].fg == color));
     assert!(has_fg(Color::Green), "expected green for finished");
     assert!(has_fg(Color::Red), "expected red for stopped / failure");
@@ -193,6 +278,96 @@ fn four_job_grid_fits_at_160x45() {
         "expected yellow for stalled / current step"
     );
     assert!(has_fg(Color::Magenta), "expected magenta for waiting on bg");
+}
+
+#[test]
+fn newest_finished_rows_show_first_and_arrows_reach_every_job() {
+    let now = UNIX_EPOCH + Duration::from_secs(100);
+    let mut jobs: Vec<_> = (0..5)
+        .map(|i| {
+            let mut job = load_job("finished.agy", &format!("done-{i}"), usize::MAX, 1);
+            job.last_activity_at = Some(UNIX_EPOCH + Duration::from_secs(80 + i));
+            job
+        })
+        .collect();
+    jobs.push(load_job("plan.codex", "active", 2, 0));
+    let mut view = ViewState::default();
+    let render = |view: &ViewState| render_to_string(&jobs, view, now, 120, 12, false);
+    let initial = render(&view);
+    assert!(initial.find("done-4").unwrap() < initial.find("done-3").unwrap());
+    assert!(initial.contains("ended 16s ago"));
+    assert!(!initial.contains("done-2"));
+    assert!(initial.contains("+3 more"));
+    for i in (0..5).rev() {
+        press(&mut view, &jobs, Down);
+        assert_eq!(view.selected, i);
+        assert!(render(&view).contains(&format!("› ✓ done-{i}")));
+    }
+    press(&mut view, &jobs, Enter);
+    let detail = render(&view);
+    assert!(detail.contains("done-0 [agy]"));
+    assert!(detail.contains("History (newest at bottom)"));
+    press(&mut view, &jobs, Esc);
+    for _ in 0..5 {
+        press(&mut view, &jobs, Char('k'));
+    }
+    assert_eq!(jobs[view.selected].name, "active");
+    assert_eq!(render(&view), initial);
+}
+
+#[test]
+fn a_failed_turn_shows_its_reason_even_when_nothing_is_running() {
+    let jobs = [replay("turn_failed.codex", usize::MAX)];
+    let mut view = ViewState::default();
+    let board = render_to_string(&jobs, &view, UNIX_EPOCH, 120, 12, false);
+    assert!(board.contains("No jobs in progress."));
+    assert!(board.contains("✗ turn_failed [codex]"));
+    assert!(board.contains("Example endpoint unavailable"));
+    assert!(!board.contains("Now:"));
+    press(&mut view, &jobs, Down);
+    press(&mut view, &jobs, Enter);
+    assert!(view.detail.is_some());
+}
+
+#[test]
+fn stderr_can_end_an_agy_job_without_a_result() {
+    let mut job = replay("refused_read.agy", 5);
+    let at = job.last_activity_at.unwrap();
+    let error = include_str!("fixtures/agy/refused_read.agy.err");
+    job.apply_err_event(dolos::log::parse_err_line(error).unwrap());
+    let later = at + Duration::from_secs(90);
+    assert_eq!(job.run_elapsed(later), job.run_elapsed(at));
+    let board = render_to_string(&[job], &ViewState::default(), later, 140, 12, false);
+    assert!(board.contains("✗ refused_read [agy]"));
+    assert!(board.contains("ended 1m30s ago"));
+    assert!(board.contains("permission refused for read_file"));
+    assert!(!board.contains("Fail:"));
+}
+
+#[test]
+fn resuming_the_same_log_moves_it_back_to_the_grid() {
+    let dir = Scratch::new("resume-board");
+    for (worker, boundary) in [("codex", 5), ("agy", 11)] {
+        let file = format!("two_runs.{worker}.jsonl");
+        let data = fs::read_to_string(format!("tests/fixtures/{worker}/{file}")).unwrap();
+        let path = dir.0.join(file);
+        let split = data.match_indices('\n').nth(boundary - 1).unwrap().0 + 1;
+        fs::write(&path, &data[..split]).unwrap();
+        let mut watcher = Watcher::new(vec![path.clone()], true);
+        let mut view = ViewState::default();
+        let now = std::time::SystemTime::now();
+        watcher.poll(now, &mut view.selected);
+        let done = render_to_string(&watcher.jobs, &view, now, 120, 14, false);
+        assert!(done.contains(" Finished "));
+        assert!(!done.contains("Fail:"));
+        let mut log = fs::OpenOptions::new().append(true).open(path).unwrap();
+        writeln!(log, "{}", data[split..].lines().next().unwrap()).unwrap();
+        watcher.poll(now, &mut view.selected);
+        let active = render_to_string(&watcher.jobs, &view, now, 120, 14, false);
+        assert!(active.contains("(#2)"));
+        assert!(active.contains("Now: thinking"));
+        assert!(!active.contains(" Finished "));
+    }
 }
 
 #[test]

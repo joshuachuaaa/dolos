@@ -1,6 +1,6 @@
 use crate::background::{Background, receive};
 use crate::job::JobState;
-use crate::log::{Parser, Worker, job_log, parse_err_line};
+use crate::log::{ErrEvent, Parser, Worker, job_log, parse_err_line};
 use crate::model::Model;
 use std::collections::HashMap;
 use std::fs::{self, File, Metadata};
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
-fn tail(path: &Path, offset: &mut u64) -> io::Result<(Metadata, String)> {
+pub(crate) fn tail(path: &Path, offset: &mut u64) -> io::Result<(Metadata, String)> {
     let mut file = File::open(path)?;
     let meta = file.metadata()?;
     if meta.len() < *offset {
@@ -30,8 +30,10 @@ fn tail(path: &Path, offset: &mut u64) -> io::Result<(Metadata, String)> {
 
 struct Reader {
     offset: u64,
+    first: bool,
     stderr: u64,
     parser: Parser,
+    replay: Option<Receiver<JobState>>,
     lookup: Option<Receiver<Option<Model>>>,
 }
 
@@ -39,13 +41,21 @@ impl Reader {
     fn new(job: &JobState) -> Self {
         Self {
             offset: 0,
+            first: true,
             stderr: 0,
             parser: Parser::new(job.worker()),
+            replay: None,
             lookup: None,
         }
     }
 
     fn poll(&mut self, job: &mut JobState, now: SystemTime, bg: &mut Background) {
+        // Install the initial state before applying any newly appended events.
+        if let Some(initial) = receive(&mut self.replay, bg.wait) {
+            *job = initial;
+        } else if self.replay.is_some() {
+            return;
+        }
         let old = self.offset;
         let Ok((meta, lines)) = tail(&job.log_path, &mut self.offset) else {
             return;
@@ -65,7 +75,9 @@ impl Reader {
         }
 
         let runs = job.run_count;
-        let initial = old == 0 || meta.len() < old;
+        // After observing an empty Codex log, time its first append live.
+        let initial = self.first || (old == 0 && job.worker() == Worker::Agy);
+        self.first = false;
         let events = lines.lines().filter_map(|s| self.parser.parse(s, cwd));
         if initial && !lines.is_empty() {
             // A demo replays at startup, regardless of when it was checked out.
@@ -74,7 +86,20 @@ impl Reader {
             } else {
                 (meta.modified().unwrap_or(now), meta.created().ok())
             };
-            job.load_initial_events(events.collect(), end, start);
+            let events = events.collect();
+            if job.worker() == Worker::Codex {
+                let mut initial = JobState::new(job.log_path.clone());
+                initial.cwd = job.cwd.clone();
+                self.replay = Some(bg.session(move |sessions| {
+                    initial.load_codex(events, end, start, sessions);
+                    initial
+                }));
+                if let Some(initial) = receive(&mut self.replay, bg.wait) {
+                    *job = initial;
+                }
+            } else {
+                job.load_initial_events(events, end, start);
+            }
         } else {
             for event in events {
                 job.apply_event(event, now);
@@ -83,8 +108,11 @@ impl Reader {
 
         if job.worker() == Worker::Codex {
             // Resumes reuse the thread id. Replacing the receiver drops stale replies.
-            if job.run_count != runs {
-                self.lookup = job.conversation_id.clone().map(|id| bg.model(id));
+            if !initial && job.run_count != runs {
+                self.lookup = job
+                    .conversation_id
+                    .clone()
+                    .map(|id| bg.session(move |sessions| sessions.get(&id)?.model()));
             }
             if let Some(model) = receive(&mut self.lookup, bg.wait) {
                 job.model = model;
@@ -95,6 +123,9 @@ impl Reader {
             let fresh = matches!((err.modified(), meta.modified()), (Ok(e), Ok(l)) if e >= l);
             if !initial || (job.run_count <= 1 && fresh) {
                 for event in lines.lines().filter_map(parse_err_line) {
+                    if !job.ended() && matches!(event, ErrEvent::NoOutputProduced(_)) {
+                        job.last_activity_at = err.modified().ok().or(job.last_activity_at);
+                    }
                     job.apply_err_event(event);
                 }
             }

@@ -71,7 +71,10 @@ pub(super) fn draw(
     frame.render_widget(Paragraph::new(visible).block(block), body);
 }
 
-fn clock(d: Duration) -> String {
+fn clock(elapsed: Option<Duration>) -> String {
+    let Some(d) = elapsed else {
+        return String::new();
+    };
     let s = d.as_secs();
     let ms = format!("{:02}:{:02}", s / 60 % 60, s % 60);
     if s >= 3600 {

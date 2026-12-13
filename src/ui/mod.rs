@@ -1,5 +1,6 @@
 mod command;
 mod detail;
+mod finished;
 mod format;
 mod grid;
 mod view;
@@ -7,6 +8,7 @@ mod view;
 use crate::job::{HistoryEntry, JobState, JobStatus};
 use crate::log::{ChecklistItem, ChecklistStatus, StepOutcome};
 use crate::model::Expectations;
+pub(crate) use command::same_command;
 pub use command::{folder_name, shorten_command, shorten_path, words};
 pub use detail::{build_detail_lines, detail_max_scroll};
 use format::*;
@@ -20,6 +22,7 @@ use ratatui::{
     widgets::{Block, Paragraph},
 };
 use std::time::{Duration, SystemTime};
+use view::Board;
 pub use view::ViewState;
 
 pub fn draw(frame: &mut Frame, jobs: &[JobState], view: &ViewState, now: SystemTime) {
@@ -35,12 +38,16 @@ pub fn draw(frame: &mut Frame, jobs: &[JobState], view: &ViewState, now: SystemT
             format!("{} ", job.name),
         )
     } else {
-        grid::draw(frame, body, jobs, view, now);
+        let board = Board::new(jobs, view.selected, body);
+        grid::draw(frame, &board, jobs, &view.expected, now);
+        finished::draw(frame, &board, jobs, &view.expected, now);
         let noun = if jobs.len() == 1 { "job" } else { "jobs" };
-        (
-            " ↑↓←→ / hjkl: move  Enter: detail  q: quit",
-            format!("{} {noun} ", jobs.len()),
-        )
+        let keys = if board.list.height > 0 {
+            " ↑↓←→ / hjkl: grid and Finished  Enter: detail  q: quit"
+        } else {
+            " ↑↓←→ / hjkl: move  Enter: detail  q: quit"
+        };
+        (keys, format!("{} {noun} ", jobs.len()))
     };
     let width = bar.width as usize;
     let gap = width.saturating_sub(keys.chars().count() + right.chars().count());

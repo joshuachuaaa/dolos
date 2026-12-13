@@ -41,6 +41,7 @@ pub(super) fn parse(v: &Value, cwd: Option<&str>) -> Option<LogEvent> {
             LogEvent::Step(Step {
                 index: data["step_index"].as_u64()?,
                 id: id(),
+                completed_item: None,
                 duration: duration(),
                 action,
                 outcome,

@@ -1,2 +1,9 @@
+{"timestamp":"2026-01-08T12:00:00.000Z","type":"event_msg","payload":{"type":"task_started"}}
 {"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"atlas-code-2","reasoning_effort":"max","service_tier":"priority"}}}
 {"type":"turn_context","payload":{"model":"atlas-code-2","effort":"max"}}
+{"timestamp":"2026-01-08T12:01:14.000Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1767873671000,"completed_at_ms":1767873674000,"item":{"type":"AgentMessage"}}}
+{"timestamp":"2026-01-08T12:01:15.000Z","type":"event_msg","payload":{"type":"task_complete"}}
+{"timestamp":"2026-01-08T12:02:00.000Z","type":"event_msg","payload":{"type":"task_started"}}
+{"timestamp":"2026-01-08T12:05:39.000Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1767873934000,"completed_at_ms":1767873939000,"item":{"type":"AgentMessage"}}}
+{"timestamp":"2026-01-08T12:06:11.000Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1767873966500,"completed_at_ms":1767873971000,"item":{"type":"FileChange"}}}
+{"timestamp":"2026-01-08T12:06:19.000Z","type":"response_item","payload":{"type":"custom_tool_call"}}

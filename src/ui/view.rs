@@ -1,12 +1,67 @@
 use super::*;
 use crossterm::event::{KeyCode::*, KeyEvent, KeyModifiers};
 
-#[derive(Default)]
 pub struct ViewState {
     pub selected: usize,
     pub expected: Expectations,
-    // None is the grid. MAX follows the tail as new history arrives.
+    // None is the board. MAX follows the tail as new history arrives.
     pub detail: Option<usize>,
+}
+
+impl Default for ViewState {
+    fn default() -> Self {
+        Self {
+            // Follow the first visible job until the user moves the selection.
+            selected: usize::MAX,
+            expected: Expectations::default(),
+            detail: None,
+        }
+    }
+}
+
+// The watcher keeps selection by log path. Draw and navigate in screen order
+// without moving the underlying jobs when a run ends or resumes.
+pub(super) struct Board {
+    pub order: Vec<usize>,
+    pub active: usize,
+    pub cursor: usize,
+    pub grid: Rect,
+    pub list: Rect,
+}
+
+impl Board {
+    pub fn new(jobs: &[JobState], selected: usize, area: Rect) -> Self {
+        let (mut order, mut done): (Vec<_>, Vec<_>) =
+            (0..jobs.len()).partition(|&i| !jobs[i].ended());
+        done.sort_by_key(|&i| std::cmp::Reverse(jobs[i].last_activity_at));
+        let active = order.len();
+        let height = if done.is_empty() {
+            0
+        } else {
+            let cap = ((area.height + 1) / 3)
+                .max(3)
+                .min(area.height.saturating_sub(1));
+            (done.len() + 2).min(cap as usize) as u16
+        };
+        let grid = Rect {
+            height: if active == 0 { 1 } else { area.height - height },
+            ..area
+        };
+        let list = Rect {
+            y: grid.bottom(),
+            height,
+            ..area
+        };
+        order.extend(done);
+        let cursor = order.iter().position(|&i| i == selected).unwrap_or(0);
+        Self {
+            order,
+            active,
+            cursor,
+            grid,
+            list,
+        }
+    }
 }
 
 impl ViewState {
@@ -20,10 +75,7 @@ impl ViewState {
         {
             return true;
         }
-        let Some(job) = jobs.get(self.selected) else {
-            return false;
-        };
-        if let Some(scroll) = self.detail {
+        if let (Some(scroll), Some(job)) = (self.detail, jobs.get(self.selected)) {
             let max = detail_max_scroll(job, area);
             let page = area.height.saturating_sub(7).max(1) as usize;
             let up = |n| Some(scroll.min(max).saturating_sub(n));
@@ -41,20 +93,30 @@ impl ViewState {
                 End => Some(usize::MAX),
                 _ => self.detail,
             };
-        } else {
+        } else if !jobs.is_empty() {
+            let body = Rect {
+                height: area.height.saturating_sub(1),
+                ..area
+            };
+            let board = Board::new(jobs, self.selected, body);
+            let (cols, _) = grid_dimensions(board.active, board.grid);
+            let i = board.cursor;
             let end = jobs.len() - 1;
-            let mut body = area;
-            body.height = body.height.saturating_sub(1);
-            let (cols, _) = grid_dimensions(jobs.len(), body);
-            let i = self.selected;
-            match key.code {
-                Left | Char('h') => self.selected = i.saturating_sub(1),
-                Right | Char('l') => self.selected = (i + 1).min(end),
-                Up | Char('k') if i >= cols => self.selected = i - cols,
-                Down | Char('j') if i / cols < end / cols => self.selected = (i + cols).min(end),
-                Enter => self.open_selected(),
-                _ => {}
-            }
+            let next = match key.code {
+                Left | Char('h') => i.saturating_sub(1),
+                Right | Char('l') => (i + 1).min(end),
+                Up | Char('k') if i >= board.active => i.saturating_sub(1),
+                Up | Char('k') if i >= cols => i - cols,
+                Down | Char('j') if i >= board.active => (i + 1).min(end),
+                Down | Char('j') if i / cols == (board.active - 1) / cols => board.active.min(end),
+                Down | Char('j') => (i + cols).min(board.active - 1),
+                Enter => {
+                    self.open_selected();
+                    i
+                }
+                _ => return false,
+            };
+            self.selected = board.order[next];
         }
         false
     }

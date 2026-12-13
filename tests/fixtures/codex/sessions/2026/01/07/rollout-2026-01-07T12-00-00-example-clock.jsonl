@@ -1,0 +1,8 @@
+{"timestamp":"2026-01-07T12:00:00.000Z","type":"event_msg","payload":{"type":"task_started"}}
+{"timestamp":"2026-01-07T12:00:01.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage"}}}
+{"timestamp":"2026-01-07T12:00:05.000Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":"1767787204000","completed_at_ms":"1767787205000","item":{"type":"AgentMessage","id":"message"}}}
+{"timestamp":"2026-01-07T12:00:06.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ContextCompaction"}}}
+{"timestamp":"2026-01-07T12:00:08.000Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1767787208000,"completed_at_ms":1767787208000,"item":{"type":"CommandExecution","id":"exec-a"}}}
+{"timestamp":"2026-01-07T12:00:20.000Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":"1767787202750","completed_at_ms":"1767787220000","item":{"type":"CommandExecution","id":"exec-b"}}}
+{"timestamp":"2026-01-07T12:00:25.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"Reasoning"}}}
+{"timestamp":"2026-01-07T12:00:40.000Z","type":"token_usage_record","payload":{}}

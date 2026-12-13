@@ -1,0 +1,113 @@
+use super::*;
+
+pub(super) fn draw(
+    frame: &mut Frame,
+    board: &Board,
+    jobs: &[JobState],
+    expected: &Expectations,
+    now: SystemTime,
+) {
+    let area = board.list;
+    if area.height < 3 {
+        return;
+    }
+    let finished = &board.order[board.active..];
+    let selected = board.cursor.checked_sub(board.active);
+    let capacity = (area.height - 2) as usize;
+    let first = (selected.unwrap_or_default() + 1).saturating_sub(capacity);
+    let end = (first + capacity).min(finished.len());
+    let color = if selected.is_some() { Cyan } else { DarkGray };
+    let mut block = Block::bordered()
+        .border_style(color)
+        .title(" Finished ".fg(color).bold());
+    if first > 0 {
+        block = block.title_top(Line::from(format!(" ↑ {first} newer ")).right_aligned());
+    }
+    if end < finished.len() {
+        let more = format!(" +{} more ", finished.len() - end);
+        block = block.title_bottom(Line::from(more).right_aligned());
+    }
+
+    let width = block.inner(area).width as usize;
+    let rows = finished[first..end]
+        .iter()
+        .map(|&i| {
+            let job = &jobs[i];
+            let label = format!("{} [{}]", job.name, job.worker().label());
+            let model = job.model.as_ref().map(|m| m.label()).unwrap_or_default();
+            (job, label, model)
+        })
+        .collect::<Vec<_>>();
+    let names = rows
+        .iter()
+        .map(|r| r.1.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min((width / 3).max(20));
+    let models = rows
+        .iter()
+        .map(|r| r.2.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(width.saturating_sub(names + 50));
+    let compact = |d| duration(d).replace(' ', "");
+    let mut lines = Vec::new();
+    for (i, (job, label, model)) in rows.into_iter().enumerate() {
+        let focused = selected == Some(first + i);
+        let reason = job.stop_reason();
+        let mark = if reason.is_some() {
+            "✗ ".red().bold()
+        } else {
+            "✓ ".green()
+        };
+        let label = format!("{:<names$}", truncate(&label, names));
+        let mut line = Line::from(vec![
+            if focused { "› ".cyan() } else { "  ".into() },
+            mark,
+            if focused {
+                label.cyan().bold()
+            } else {
+                label.white()
+            },
+        ]);
+        if models > 0 {
+            let warn = job.model.as_ref().is_some_and(|m| m.mismatch(expected));
+            let label = format!("  {:<models$}", truncate(&model, models));
+            line.push_span(label.fg(if warn { Yellow } else { Gray }));
+        }
+        if width >= names + 40 {
+            let run = job
+                .run_elapsed(now)
+                .map(compact)
+                .unwrap_or_else(|| "—".into());
+            let age = job
+                .since_last_activity(now)
+                .map(|d| format!("ended {} ago", compact(d)))
+                .unwrap_or_default();
+            line.push_span(format!("  {run:>6}  {age:<16}").dark_gray());
+        }
+        let text = truncate(summary(job), width.saturating_sub(line.width() + 2));
+        line.push_span(format!("  {text}").fg(if reason.is_some() { Red } else { Gray }));
+        lines.push(line);
+    }
+    frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+fn summary(job: &JobState) -> &str {
+    if let Some(reason) = job.stop_reason() {
+        return reason
+            .strip_prefix("status FAILED: ")
+            .or_else(|| reason.strip_prefix("jetski: no output produced — "))
+            .unwrap_or(reason);
+    }
+    // Codex keeps the final answer separate from its progress messages.
+    // An agy report can contain the whole conversation.
+    if let (crate::log::Worker::Codex, Some(HistoryEntry::FinalReport(_, report))) =
+        (job.worker(), job.history.last())
+    {
+        if let Some(line) = report.response.lines().next() {
+            return line;
+        }
+    }
+    job.latest_status.as_deref().unwrap_or_default()
+}

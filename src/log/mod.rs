@@ -70,6 +70,8 @@ pub struct Report {
 pub struct Step {
     pub index: u64,
     pub id: Option<String>,
+    // Only item.completed consumes a rollout record. Plan updates can also be Done.
+    pub(crate) completed_item: Option<String>,
     pub duration: Option<Duration>,
     pub action: Action,
     pub outcome: StepOutcome,

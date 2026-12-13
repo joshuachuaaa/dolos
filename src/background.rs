@@ -1,4 +1,4 @@
-use crate::model::{self, Model};
+use crate::session::Sessions;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 enum Work {
     Files(String, Sender<Option<usize>>),
-    Session(String, Sender<Option<Model>>),
+    Session(Box<dyn FnOnce(&mut Sessions) + Send>),
 }
 
 #[derive(Default)]
@@ -34,15 +34,13 @@ impl Background {
                     .filter(|s| !s.is_empty())
                     .map(|p| PathBuf::from(p).join(".codex/sessions"))
             });
+            let mut sessions = Sessions::new(root, demo);
             for work in requests {
                 match work {
                     Work::Files(path, reply) => {
                         let _ = reply.send(changed(&path));
                     }
-                    Work::Session(id, reply) => {
-                        let model = root.as_ref().and_then(|dir| model::session(dir, &id));
-                        let _ = reply.send(model);
-                    }
+                    Work::Session(read) => read(&mut sessions),
                 }
             }
         });
@@ -54,9 +52,14 @@ impl Background {
         }
     }
 
-    pub fn model(&self, id: String) -> Receiver<Option<Model>> {
+    pub(crate) fn session<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&mut Sessions) -> T + Send + 'static,
+    ) -> Receiver<T> {
         let (tx, rx) = channel();
-        let _ = self.send.send(Work::Session(id, tx));
+        let _ = self.send.send(Work::Session(Box::new(move |sessions| {
+            let _ = tx.send(read(sessions));
+        })));
         rx
     }
 

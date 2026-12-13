@@ -22,7 +22,7 @@ pub enum JobStatus {
 
 pub struct ToolStep {
     pub index: u64,
-    pub elapsed: Duration,
+    pub elapsed: Option<Duration>,
     pub name: String,
     pub target: String,
     pub duration: Option<Duration>,
@@ -32,14 +32,14 @@ pub struct ToolStep {
 pub enum HistoryEntry {
     RunHeader(usize, Option<String>, Option<String>),
     Step(ToolStep),
-    StatusMessage(Duration, String),
-    FinalReport(Duration, Report),
+    StatusMessage(Option<Duration>, String),
+    FinalReport(Option<Duration>, Report),
 }
 
 pub struct FailedCommand {
     pub command: String,
     pub exit_code: i32,
-    pub failed_at: SystemTime,
+    pub failed_at: Option<SystemTime>,
 }
 
 pub struct CurrentAction {
@@ -59,10 +59,11 @@ struct Totals {
 struct Run {
     start: Option<SystemTime>,
     duration: Option<Duration>,
+    ended: bool,
     stop: Option<String>,
     waiting: Option<usize>,
     messages: HashMap<u64, String>,
-    writing: Option<(u64, SystemTime)>,
+    writing: Option<(u64, Option<SystemTime>)>,
     open: Vec<tools::Active>,
     steps: HashMap<u64, usize>,
 }
@@ -116,18 +117,23 @@ impl JobState {
     }
 
     pub fn apply_event(&mut self, event: LogEvent, now: SystemTime) {
-        self.last_activity_at = Some(now);
+        self.apply_at(event, Some(now));
+    }
+
+    fn apply_at(&mut self, event: LogEvent, now: Option<SystemTime>) {
+        self.last_activity_at = now;
         if self.run_count == 0 && !matches!(event, LogEvent::Init { .. }) {
             self.run_count = 1;
-            self.run.start = Some(now);
+            self.run.start = now;
         }
-        let start = self.run.start.unwrap_or(now);
-        let elapsed = now.duration_since(start).unwrap_or_default();
+        let elapsed = now
+            .zip(self.run.start)
+            .and_then(|(t, start)| t.duration_since(start).ok());
         match event {
             LogEvent::Init { id, model, cwd } => {
                 self.run_count += 1;
                 self.run = Run {
-                    start: Some(now),
+                    start: now,
                     ..Run::default()
                 };
                 if id.is_some() || self.worker() == Worker::Codex {
@@ -164,7 +170,7 @@ impl JobState {
         }
     }
 
-    fn message(&mut self, step: Step, now: SystemTime, elapsed: Duration) {
+    fn message(&mut self, step: Step, now: Option<SystemTime>, elapsed: Option<Duration>) {
         let Action::Message(delta, usage) = step.action else {
             return;
         };
@@ -201,7 +207,10 @@ impl JobState {
             return;
         }
         match event {
-            ErrEvent::NoOutputProduced(reason) => self.run.stop = Some(reason),
+            ErrEvent::NoOutputProduced(reason) => {
+                let elapsed = self.last_activity_at.and_then(|at| self.run_elapsed(at));
+                self.end_run(elapsed, Some(reason));
+            }
             ErrEvent::WaitingOnBackground(n) => self.run.waiting = Some(n),
         }
     }
@@ -213,7 +222,16 @@ impl JobState {
         self.totals.entry(key).or_default()
     }
 
-    fn finish(&mut self, mut report: Report, elapsed: Duration) {
+    fn end_run(&mut self, elapsed: Option<Duration>, reason: Option<String>) {
+        self.run.duration = elapsed;
+        self.run.ended = true;
+        self.run.open.clear();
+        self.run.writing = None;
+        self.run.waiting = None;
+        self.run.stop = reason;
+    }
+
+    fn finish(&mut self, mut report: Report, elapsed: Option<Duration>) {
         let totals = self.totals_for(report.id.take());
         totals.result = totals.result.max(report.tokens);
         let elapsed = report
@@ -223,18 +241,15 @@ impl JobState {
                 totals.duration = total;
                 delta
             })
-            .unwrap_or(elapsed);
-        self.run.duration = Some(elapsed);
-        self.run.open.clear();
-        self.run.writing = None;
-        self.run.waiting = None;
-        self.run.stop = if !report.denied.is_empty() {
+            .or(elapsed);
+        let reason = if !report.denied.is_empty() {
             Some(format!("refused {}", report.denied.join(", ")))
         } else if !report.status.eq_ignore_ascii_case("SUCCESS") {
             Some(format!("status {}", report.status))
         } else {
             None
         };
+        self.end_run(elapsed, reason);
         report.response = report.response.trim().to_owned();
         let response = &report.response;
         // Some workers repeat a long streamed message in the report.
@@ -260,7 +275,7 @@ impl JobState {
     }
 
     pub fn ended(&self) -> bool {
-        self.run.duration.is_some()
+        self.run.ended
     }
 
     pub fn stop_reason(&self) -> Option<&str> {
@@ -268,11 +283,13 @@ impl JobState {
     }
 
     pub fn run_elapsed(&self, now: SystemTime) -> Option<Duration> {
-        self.run.duration.or_else(|| {
+        if self.ended() {
+            self.run.duration
+        } else {
             self.run
                 .start
                 .map(|t| now.duration_since(t).unwrap_or_default())
-        })
+        }
     }
 
     pub fn since_last_activity(&self, now: SystemTime) -> Option<Duration> {

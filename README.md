@@ -35,16 +35,26 @@ print one frame as plain text by default. Add `--ansi` to keep terminal colours.
 
 | Screen | Keys |
 | --- | --- |
-| Grid | Arrows or `h j k l` move between jobs. `Enter` opens history. |
-| History | `↑ ↓` or `k j` scroll. `PgUp PgDn` move a page. `Home` jumps to the start, `End` follows new entries and `Esc` returns to the grid. |
+| Board | Arrows or `h j k l` move between jobs. Press `↓` or `j` on the bottom grid row to enter Finished. Keep moving down to see older jobs. `Enter` opens the selected job's history. |
+| History | `↑ ↓` or `k j` scroll. `PgUp PgDn` move a page. `Home` jumps to the start, `End` follows new entries and `Esc` returns to the board. |
 | Both | `q` or `Ctrl-C` quits. |
 
-## What a panel shows
+## Working panels and Finished
 
-Each panel names the job, worker and worktree. The first line shows run time,
-model, effort, Codex speed, time since the last event, tokens and changed files.
+The grid shows work in progress, including stalled jobs and jobs waiting on
+background tasks. Each panel names the job, worker and worktree. The first
+line shows run time, model, effort, Codex speed, time since the last event,
+tokens and changed files.
 Below it are the current action, background tasks, last failed command,
-checklist and latest message. History includes earlier runs and final reports.
+checklist and latest message. A successful retry clears the failure, including
+when the same program runs the same script with different arguments.
+
+Finished lists ended jobs newest first. Each row shows the worker, model,
+run time and time since the job ended. A green ✓ marks success with a short
+message. A red ✗ shows why the job stopped. The list takes up to about a
+third of the screen, with `+N more` for older jobs. A new run in the same log
+returns its job to the grid. History keeps earlier runs, command exits and
+final reports.
 
 A yellow Codex model label means the recorded effort or speed differs from the
 expected `max` and `fast`. Change either with `--expect-effort high` or
@@ -61,6 +71,9 @@ to the same file.
   `init.model` and uses `init.cwd` when the side file is absent.
 - For **Codex** `exec --json`, use `<job>.codex.jsonl` and `<job>.codex.err`.
   Dolos matches the thread ID to a rollout under `~/.codex/sessions/`.
+  On startup, Dolos matches completed items in order to recover their times.
+  A running command uses the last known session time before it started.
+  When a time is missing or item types diverge, Dolos leaves the timing blank.
   Applied settings give the model, effort and tier. The latest turn overrides
   model and effort. Priority service appears as `fast`, otherwise `normal`.
 

@@ -50,7 +50,7 @@ fn background_commands_keep_their_start_time_until_completion() {
     assert_eq!(tasks[0].step_index, 12);
     assert!(tasks[0].command.contains("python -m pytest"));
     assert_eq!(
-        time.duration_since(tasks[0].started_at).unwrap(),
+        time.duration_since(tasks[0].started_at.unwrap()).unwrap(),
         Duration::from_secs(30)
     );
     let done = replay("background_task.agy", usize::MAX);
@@ -80,6 +80,39 @@ fn only_a_passing_retry_clears_the_failing_command() {
         assert!(failed.command.starts_with("make check-format"));
         assert!(replay(name, retry).last_failed.is_some());
         assert!(replay(name, retry + 1).last_failed.is_none());
+    }
+}
+
+#[test]
+fn a_passing_retry_can_change_script_arguments_but_not_the_script_or_program() {
+    let mut job = replay("sample.codex", 1);
+    let mut parser = Parser::new(Worker::Codex);
+    for (i, (command, code, failed)) in [
+        (
+            "cd source; export MODE=dev; python3 scratch/check.py",
+            1,
+            true,
+        ),
+        ("python3 scratch/other.py main", 0, true),
+        ("python scratch/check.py main", 0, true),
+        ("cd source && python3 scratch/check.py main", 0, false),
+        ("cargo test reader", 1, true),
+        ("cargo test writer", 0, true),
+        ("cargo test reader", 0, false),
+        ("bash verify --quick", 1, true),
+        ("bash verify --all", 0, false),
+        ("python3 -c 'raise Exception()'", 1, true),
+        ("python3 -c 'print(1)'", 0, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let line = serde_json::json!({
+            "type": "item.completed",
+            "item": { "id": i, "type": "command_execution", "command": command, "exit_code": code },
+        });
+        job.apply_event(parser.parse(&line.to_string(), None).unwrap(), NOW);
+        assert_eq!(job.last_failed.is_some(), failed, "{command}");
     }
 }
 
@@ -200,6 +233,36 @@ fn new_logs_preserve_selection_even_with_the_same_job_name() {
     fs::write(&codex, "").unwrap();
     watcher.poll(NOW, &mut selected);
     assert_eq!(watcher.jobs[selected].run_count, 0);
+}
+
+#[test]
+fn codex_appends_use_the_poll_clock_even_after_an_empty_log() {
+    let dir = Scratch::new("live-codex");
+    let path = dir.0.join("live.codex.jsonl");
+    fs::write(&path, "").unwrap();
+    let mut watcher = Watcher::new(vec![path.clone()], true);
+    watcher.poll(NOW, &mut 0);
+
+    let log = include_str!("fixtures/codex/fail_then_pass.codex.jsonl");
+    let append = |skip, take| {
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        for line in log.lines().skip(skip).take(take) {
+            writeln!(file, "{line}").unwrap();
+        }
+    };
+    append(0, 2);
+    watcher.poll(NOW + Duration::from_secs(10), &mut 0);
+    let later = NOW + Duration::from_secs(35);
+    assert_eq!(
+        watcher.jobs[0].current_action(later).elapsed,
+        Some(Duration::from_secs(25))
+    );
+    append(2, 1);
+    watcher.poll(later, &mut 0);
+    assert_eq!(
+        watcher.jobs[0].last_failed.as_ref().unwrap().failed_at,
+        Some(later)
+    );
 }
 
 #[test]

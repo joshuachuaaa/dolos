@@ -1,16 +1,16 @@
 use super::*;
-use crate::ui::{shorten_command, shorten_path};
+use crate::ui::{same_command, shorten_command, shorten_path};
 
 pub struct Active {
     pub step_index: u64,
     pub command: String,
-    pub started_at: SystemTime,
+    pub started_at: Option<SystemTime>,
     pub(super) is_command: bool,
     pub(super) background: bool,
 }
 
 impl JobState {
-    fn manage(&mut self, index: u64, running: bool, now: SystemTime) {
+    fn manage(&mut self, index: u64, running: bool, now: Option<SystemTime>) {
         let run = &mut self.run;
         if !running {
             run.open.retain(|t| t.step_index != index);
@@ -23,9 +23,7 @@ impl JobState {
         let (command, started_at) = match run.steps.get(&index).map(|&i| &self.history[i]) {
             Some(HistoryEntry::Step(tool)) if tool.outcome == StepOutcome::Running => (
                 tool.target.clone(),
-                run.start
-                    .and_then(|s| s.checked_add(tool.elapsed))
-                    .unwrap_or(now),
+                run.start.and_then(|s| s.checked_add(tool.elapsed?)).or(now),
             ),
             None => (format!("task-{index}"), now),
             _ => return,
@@ -39,7 +37,7 @@ impl JobState {
         });
     }
 
-    pub(super) fn tool(&mut self, step: Step, now: SystemTime, elapsed: Duration) {
+    pub(super) fn tool(&mut self, step: Step, now: Option<SystemTime>, elapsed: Option<Duration>) {
         let index = step.index;
         let (tool, mut target) = match step.action {
             Action::Tool(name, target) => (name, target),
@@ -82,6 +80,11 @@ impl JobState {
             old.outcome = outcome;
             old.duration = duration;
         } else {
+            // Some exec items have only a completion. History shows the start.
+            let elapsed = match (&step.completed_item, duration) {
+                (Some(_), Some(d)) => elapsed.and_then(|t| t.checked_sub(d)),
+                _ => elapsed,
+            };
             let record = ToolStep {
                 index,
                 elapsed,
@@ -123,7 +126,7 @@ impl JobState {
             } else if self
                 .last_failed
                 .as_ref()
-                .is_some_and(|f| f.command == command)
+                .is_some_and(|f| same_command(&f.command, &command))
             {
                 self.last_failed = None;
             }
@@ -159,7 +162,7 @@ impl JobState {
         } else if self.ended() {
             ("finished".into(), None)
         } else if let Some(tool) = open.iter().rev().find(|t| !t.background) {
-            (tool.command.clone(), Some(tool.started_at))
+            (tool.command.clone(), tool.started_at)
         } else if !open.is_empty() || self.run.waiting.is_some() {
             let n = if open.is_empty() {
                 self.run.waiting.unwrap_or_default()
@@ -171,10 +174,10 @@ impl JobState {
                 .iter()
                 .map(|t| t.started_at)
                 .min()
-                .or(self.last_activity_at);
+                .unwrap_or(self.last_activity_at);
             (format!("waiting on {n} background {noun}"), since)
         } else if let Some((_, start)) = self.run.writing {
-            ("writing response".into(), Some(start))
+            ("writing response".into(), start)
         } else {
             let action = if self.run_count == 0 {
                 "starting"

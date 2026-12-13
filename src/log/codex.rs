@@ -116,6 +116,7 @@ impl Parser {
         Some(Step {
             index,
             id: None,
+            completed_item: done.then(|| kind.into()),
             duration: None,
             action,
             outcome,

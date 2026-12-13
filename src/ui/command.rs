@@ -79,6 +79,41 @@ fn split(input: &str, separator: Separator) -> Vec<&str> {
     parts
 }
 
+// Compare a single invocation after shell setup. A successful command in a
+// longer chain gives us no exit status for the individual script.
+fn invocation(command: &str) -> Option<Vec<&str>> {
+    let mut parts = split(command, Separator::Statement)
+        .into_iter()
+        .flat_map(|s| split(s, Separator::And))
+        .map(|s| split(s, Separator::Space))
+        .skip_while(|args| matches!(args.first(), Some(&"cd" | &"export")));
+    let args = parts.next()?;
+    parts.next().is_none().then_some(args)
+}
+
+pub(crate) fn same_command(previous: &str, next: &str) -> bool {
+    if previous == next {
+        return true;
+    }
+    let (Some(a), Some(b)) = (invocation(previous), invocation(next)) else {
+        return false;
+    };
+    if a == b {
+        return true;
+    }
+    // Don't mistake an option or subcommand (python -c, cargo test) for a script.
+    let [program, script, ..] = a.as_slice() else {
+        return false;
+    };
+    let interpreter = matches!(
+        program.rsplit('/').next(),
+        Some("python" | "python3" | "node" | "ruby" | "perl" | "sh" | "bash" | "zsh")
+    );
+    b.starts_with(&a[..2])
+        && !script.starts_with('-')
+        && (interpreter || script.contains('/') || Path::new(script).extension().is_some())
+}
+
 fn assignment(token: &str) -> Option<&str> {
     let (name, _) = token.split_once('=')?;
     (!name.is_empty()
