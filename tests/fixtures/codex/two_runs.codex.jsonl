@@ -1,0 +1,13 @@
+{"type":"thread.started","thread_id":"example-resume"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"lookup","type":"command_execution","aggregated_output":"","exit_code":1,"status":"failed","command":"test -d public"}}
+{"type":"item.completed","item":{"id":"status","type":"agent_message","text":"The output directory is missing.","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":2288,"cached_input_tokens":1024,"output_tokens":80,"reasoning_output_tokens":20}}
+{"type":"thread.started","thread_id":"example-resume"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"lookup","type":"reasoning"}}
+{"type":"item.completed","item":{"id":"lookup","type":"reasoning","text":"Example internal note"}}
+{"type":"item.completed","item":{"id":"search","type":"web_search"}}
+{"type":"item.completed","item":{"id":"index","type":"mcp_tool_call"}}
+{"type":"item.completed","item":{"id":"notice","type":"error","message":"Index unavailable"}}
+{"type":"turn.completed","usage":{"input_tokens":2828,"cached_input_tokens":1024,"output_tokens":260,"reasoning_output_tokens":70}}

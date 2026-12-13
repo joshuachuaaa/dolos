@@ -1,0 +1,2 @@
+{"event":"init","conversation_id":"example-guide","init":{"model":"lumen-2-pro-xhigh","cwd":"/home/user/work/original-tree"}}
+{"event":"result","result":{"conversation_id":"example-guide","status":"SUCCESS","response":"Guide examples verified.","duration_seconds":31,"num_turns":5,"usage":{"input_tokens":1344,"output_tokens":322,"thinking_tokens":130,"cache_read_tokens":420,"total_tokens":1666}}}

@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"example-rows"}
+{"type":"item.started","item":{"id":"plan","type":"todo_list","items":[{"text":"Find the reader","completed":false},{"text":"Handle empty rows","completed":false},{"text":"Test empty input","completed":false}]}}
+{"type":"item.updated","item":{"id":"plan","type":"todo_list","items":[{"text":"Find the reader","completed":true},{"text":"Handle empty rows","completed":false},{"text":"Test empty input","completed":false}]}}
+{"type":"item.started","item":{"id":"edit","type":"file_change","changes":[{"path":"src/rows.rs","kind":"update"},{"path":"tests/empty.rs","kind":"add"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"edit","type":"file_change","status":"completed"}}

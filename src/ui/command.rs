@@ -1,0 +1,164 @@
+use std::path::Path;
+
+pub fn words(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn folder_name(path: &str) -> String {
+    let path = path.trim_end_matches('/');
+    Path::new(path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(path)
+        .into()
+}
+
+pub fn shorten_path(path: &str, cwd: Option<&str>) -> String {
+    let root = cwd.unwrap_or_default().trim_end_matches('/');
+    if let Some(rest) = path.strip_prefix(root).filter(|_| !root.is_empty()) {
+        if rest.is_empty() {
+            return folder_name(root);
+        }
+        if let Some(rel) = rest.strip_prefix('/') {
+            return rel.into();
+        }
+    }
+    if path.starts_with('/') {
+        let parts: Vec<_> = path.split('/').filter(|s| !s.is_empty()).collect();
+        if parts.len() > 3 {
+            return format!(".../{}", parts[parts.len() - 2..].join("/"));
+        }
+    }
+    path.into()
+}
+
+enum Separator {
+    Statement,
+    And,
+    Space,
+}
+
+// Keep shell quoting intact: these tokens are for display, never execution.
+fn split(input: &str, separator: Separator) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut quote = None;
+    let mut chars = input.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        let len = match c {
+            '\\' if quote != Some('\'') => {
+                chars.next();
+                continue;
+            }
+            c if quote == Some(c) => {
+                quote = None;
+                continue;
+            }
+            _ if quote.is_some() => continue,
+            '\'' | '"' => {
+                quote = Some(c);
+                continue;
+            }
+            ';' | '\n' if matches!(separator, Separator::Statement) => 1,
+            '&' if matches!(separator, Separator::And)
+                && chars.next_if(|&(_, ch)| ch == '&').is_some() =>
+            {
+                2
+            }
+            c if c.is_whitespace() && matches!(separator, Separator::Space) => c.len_utf8(),
+            _ => continue,
+        };
+        if i > start {
+            parts.push(&input[start..i]);
+        }
+        start = i + len;
+    }
+    if start < input.len() {
+        parts.push(&input[start..]);
+    }
+    parts
+}
+
+fn assignment(token: &str) -> Option<&str> {
+    let (name, _) = token.split_once('=')?;
+    (!name.is_empty()
+        && !name.as_bytes()[0].is_ascii_digit()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+    .then_some(name)
+}
+
+fn strip_wrappers(tokens: &[&str], cwd: Option<&str>) -> String {
+    let mut rest = tokens;
+    if matches!(rest.first(), Some(&"umask" | &"export")) {
+        return String::new();
+    }
+    let mut kept = Vec::new();
+    while let Some((&token, tail)) = rest.split_first() {
+        rest = tail;
+        if let Some(name) = assignment(token) {
+            if !matches!(name, "CARGO_TARGET_DIR" | "CARGO_INCREMENTAL") {
+                kept.push(token);
+            }
+        } else if token == "nice" {
+            let priority = |s: &str| {
+                s.starts_with('-') && s[1..].chars().all(|c| c.is_ascii_digit() || c == 'n')
+            };
+            rest = match rest {
+                ["-n", _, tail @ ..] => tail,
+                [flag, tail @ ..] if priority(flag) => tail,
+                _ => rest,
+            };
+        } else if token == "timeout" {
+            while let Some((&flag, tail)) = rest.split_first().filter(|(s, _)| s.starts_with('-')) {
+                let takes_arg = matches!(flag, "-k" | "-s" | "--kill-after" | "--signal");
+                rest = tail.get(usize::from(takes_arg)..).unwrap_or_default();
+            }
+            if let Some((&time, tail)) = rest.split_first() {
+                let n = time.trim_end_matches(['s', 'm', 'h', 'd']);
+                if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.') {
+                    rest = tail;
+                }
+            }
+        } else if token != "heavy-run" && !token.ends_with("/heavy-run") {
+            kept.push(token);
+            kept.extend_from_slice(tail);
+            break;
+        }
+    }
+    shorten_tokens(&kept, cwd)
+}
+
+fn shorten_tokens(tokens: &[&str], cwd: Option<&str>) -> String {
+    tokens
+        .iter()
+        .map(|&s| {
+            if let Some((name, val)) = s.split_once('=').filter(|(_, v)| v.starts_with('/')) {
+                format!("{name}={}", shorten_path(val, cwd))
+            } else if s.starts_with('/') {
+                shorten_path(s, cwd)
+            } else {
+                s.into()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn shorten_command(cmd: &str, cwd: Option<&str>) -> String {
+    let mut statements = Vec::new();
+    for statement in split(cmd, Separator::Statement) {
+        let parts = split(&words(statement), Separator::And)
+            .into_iter()
+            .map(|s| strip_wrappers(&split(s.trim(), Separator::Space), cwd))
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>();
+        if !parts.is_empty() {
+            statements.push(parts.join(" && "));
+        }
+    }
+    if statements.is_empty() {
+        shorten_tokens(&split(&words(cmd), Separator::Space), cwd)
+    } else {
+        statements.join("; ")
+    }
+}

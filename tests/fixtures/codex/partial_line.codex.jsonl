@@ -1,0 +1,3 @@
+{"type":"thread.started","thread_id":"example-split"}
+{"type":"item.completed","item":{"id":"summary","type":"agent_message","text":"Index rebuilt.","phase":"final_answer"}}
+{"type":"turn.compl

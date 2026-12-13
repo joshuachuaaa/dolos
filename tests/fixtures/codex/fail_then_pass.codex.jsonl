@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"example-retry"}
+{"type":"item.started","item":{"id":"lint-1","type":"command_execution","aggregated_output":"","exit_code":null,"status":"in_progress","command":"/bin/bash -lc 'make check-format'"}}
+{"type":"item.completed","item":{"id":"lint-1","type":"command_execution","aggregated_output":"","exit_code":2,"status":"failed"}}
+{"type":"item.started","item":{"id":"lint-2","type":"command_execution","aggregated_output":"","exit_code":null,"status":"in_progress","command":"make check-format"}}
+{"type":"item.completed","item":{"id":"lint-2","type":"command_execution","aggregated_output":"","exit_code":0,"status":"completed","command":"make check-format"}}

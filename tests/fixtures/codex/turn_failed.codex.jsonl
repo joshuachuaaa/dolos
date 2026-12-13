@@ -1,0 +1,3 @@
+{"type":"thread.started","thread_id":"example-offline"}
+{"type":"turn.started"}
+{"type":"turn.failed","error":{"message":"Example endpoint unavailable"}}

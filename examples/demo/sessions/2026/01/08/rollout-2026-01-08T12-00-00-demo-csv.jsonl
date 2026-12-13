@@ -1,0 +1,2 @@
+{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"atlas-code-2","reasoning_effort":"max","service_tier":"priority"}}}
+{"type":"turn_context","payload":{"model":"atlas-code-2","effort":"max"}}

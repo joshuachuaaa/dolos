@@ -1,0 +1,10 @@
+{"type":"thread.started","thread_id":"example-manual"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"intro","type":"agent_message","text":"Checking the links in the documentation.","phase":"commentary"}}
+{"type":"item.completed","item":{"id":"status","type":"agent_message","text":"The guide links to a missing FAQ.","phase":"commentary"}}
+{"type":"item.started","item":{"id":"list","type":"command_execution","aggregated_output":"","exit_code":null,"status":"in_progress","command":"/usr/bin/zsh -lc 'ls docs'"}}
+{"type":"item.completed","item":{"id":"list","type":"command_execution","aggregated_output":"guide.md\nindex.md\n","exit_code":0,"status":"completed","command":"/usr/bin/zsh -lc 'ls docs'"}}
+{"type":"item.started","item":{"id":"check","type":"command_execution","aggregated_output":"","exit_code":null,"status":"in_progress","command":"/bin/sh -c 'test -f docs/faq.md'"}}
+{"type":"item.completed","item":{"id":"check","type":"command_execution","aggregated_output":"","exit_code":1,"status":"failed","command":"/bin/sh -c 'test -f docs/faq.md'"}}
+{"type":"item.completed","item":{"id":"final","type":"agent_message","text":"One broken link found.","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":2993,"cached_input_tokens":1024,"output_tokens":315,"reasoning_output_tokens":85}}
