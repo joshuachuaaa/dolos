@@ -110,6 +110,16 @@ skips lines larger than 16 MiB.
 
 The demo uses synthetic logs and bundled sessions. It runs without an agent account.
 
+## Skill: fable-agy-pipeline
+
+`skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch: Fable (an architect
+subagent) designs each stage, agy workers build it in their own git worktrees, Dolos shows their logs, and the main
+session reviews, runs an independent held-back check on risky stages, and lands them one at a time.
+
+To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/`, copy `pipeline.env.example` to
+`~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then type `/fable-agy-pipeline` in Claude Code. The
+skill opens Dolos on the folder named by `PIPELINE_LOGS`. It expects a `fable-architect` subagent and the `agy` CLI.
+
 ## Development
 
 ```sh
