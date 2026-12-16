@@ -2,7 +2,7 @@
 # launch-agy.sh <job> <brief.md> [<worktree>|-] [<base>] [resume]
 #
 # One agy run per job. Without a worktree argument (or with "-"), makes <worktrees>/<repo-name>-<job> on branch
-# <prefix><job> from <base> (default main). pack.py copies the brief and everything it names into <worktree>/scratch/
+# <prefix><job> from <base> (default $PIPELINE_BASE, else main). pack.py copies the brief and everything it names into <worktree>/scratch/
 # (agy cannot read outside its worktree). A fifth argument "resume" tells the worker that a previous worker's
 # uncommitted changes are already in the worktree.
 #
@@ -17,7 +17,7 @@ prefix=${PIPELINE_BRANCH_PREFIX:-agy/}
 worktrees=${PIPELINE_WORKTREES:-$(dirname "$PIPELINE_REPO")}
 
 [ $# -ge 2 ] || { echo "usage: launch-agy.sh <job> <brief.md> [<worktree>|-] [<base>] [resume]" >&2; exit 2; }
-job=$1 brief=$2 dir=${3:--} base=${4:-main} resume=${5:-}
+job=$1 brief=$2 dir=${3:--} base=${4:-${PIPELINE_BASE:-main}} resume=${5:-}
 case $job in *[!A-Za-z0-9._-]*|'') echo "launch-agy: job names use letters, digits, . _ - only" >&2; exit 2;; esac
 
 if [ "$dir" = - ]; then
