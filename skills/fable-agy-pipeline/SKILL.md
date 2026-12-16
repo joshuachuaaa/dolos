@@ -20,7 +20,7 @@ You do not write product code or stage briefs yourself.
 
 1. Read the config file named by `PIPELINE_ENV` (default `~/.config/fable-agy-pipeline/pipeline.env`; see
    `pipeline.env.example` beside this file). It names the repository, where worktrees go, the branch prefix, the
-   folder for briefs, the folder for worker logs, read-only folders a brief may point at (design boards), and the
+   base branch, the folder for briefs, the folder for worker logs, read-only folders a brief may point at (design boards), and the
    worker model.
 2. Open Dolos on the log folder in a terminal tab the user can see: `dolos "$PIPELINE_LOGS"`. If a Dolos tab is open
    on another folder, stop it and open this one.
@@ -37,8 +37,9 @@ You do not write product code or stage briefs yourself.
 2. **Check the brief.** Settle the names it marks "confirm" by reading the code, and append reviewer notes for
    anything changed since it was written (migration numbers, what landed). Every brief must carry the line: "Run every
    command in the foreground and wait for it to finish; never start a background task."
-3. **Build.** `scripts/launch-agy.sh <job> <brief.md> - <base>` makes the worktree `<repo>-<job>` on branch
-   `<prefix><job>` from `<base>` (usually `main`), copies the brief and what it names into `scratch/`, and runs agy.
+3. **Build.** `scripts/launch-agy.sh <job> <brief.md>` makes the worktree `<repo>-<job>` on branch `<prefix><job>`
+   from the base branch (`$PIPELINE_BASE`, default `main`; fetch first when it is a remote branch, and pass
+   `- <ref>` to start from another), copies the brief and what it names into `scratch/`, and runs agy.
    Its log is `$PIPELINE_LOGS/<job>.agy.jsonl`; the final report is the last line's `result.response`. Start it in the
    background and wait for the notification; do not poll. Keep at most as many database-heavy jobs as the machine's
    test slots allow.
@@ -52,15 +53,16 @@ You do not write product code or stage briefs yourself.
    new files only, a failure is a finding, and nothing is committed. Held-back files are never copied into a builder's
    worktree (`pack.py` refuses them). A finding goes back to the builder as a fix round; then rerun the held tests
    yourself. If a held expectation is wrong by design, change it with a reviewer comment, never silently.
-6. **Land.** Merge main and the held-check branch into the stage branch, then:
-   - renumber timestamped migrations above main's newest and grep for the old numbers;
+6. **Land.** Merge the base branch and the held-check branch into the stage branch, then:
+   - renumber timestamped migrations above the base branch's newest and grep for the old numbers;
    - regenerate generated files and refresh pinned counts and test-name lists (a refresh that writes only when every
      test passes must be rerun after fixes; check the file actually changed);
    - when two branches each pinned a count for a different set, take the number the generator prints after the merge;
    - re-pin any size budget that moved at its measured size, within its stated limit;
    - run the full gate once. A failure that only appears under load is rerun alone and must say "passed" before you
      land; never loosen a limit;
-   - fast-forward main, push, and update the feature list.
+   - land on the base branch: fast-forward it and push, or, where it is protected, push the stage branch, open a
+     merge request into it and merge when its pipeline is green; then update the feature list.
 7. **Report** in three short parts: done, being built, not being built.
 
 ## Pitfalls
