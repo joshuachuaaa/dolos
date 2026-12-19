@@ -1,3 +1,5 @@
+mod explore;
+
 use crossterm::event::{self, Event, KeyEventKind};
 use dolos::model::Expectations;
 use dolos::ui::{self, ViewState};
@@ -11,8 +13,11 @@ use std::{
 };
 
 const USAGE: &str = "Usage:
-  dolos [options] <folder>          Watch *.agy.jsonl and *.codex.jsonl files
+  dolos [options] <folder>          Watch *.agy.jsonl, *.codex.jsonl and *.opencode.jsonl
   dolos [options] <file>...         Watch specific job log files
+  dolos --explore <folder> <job.opencode.jsonl> \"question\"
+                                   Ask OpenCode about tracked text in a Git folder.
+                                   Sends selected content to the configured model.
 
 Options:
   --snapshot                       Print one grid frame and exit
@@ -32,12 +37,29 @@ struct Args {
     size: (u16, u16),
 }
 
-fn parse_args() -> Result<Args, String> {
+enum Command {
+    Watch(Args),
+    Explore(PathBuf, PathBuf, String),
+}
+
+fn parse_args() -> Result<Command, String> {
     let mut args = env::args_os()
         .skip(1)
         .map(|a| a.into_string().map_err(|_| "invalid UTF-8 argument"))
         .collect::<Result<Vec<_>, _>>()?
         .into_iter();
+    if args
+        .as_slice()
+        .first()
+        .is_some_and(|arg| arg == "--explore")
+    {
+        let [_, root, log, question] = args.as_slice() else {
+            return Err(
+                "--explore needs a folder, a new .opencode.jsonl log and one question".into(),
+            );
+        };
+        return Ok(Command::Explore(root.into(), log.into(), question.clone()));
+    }
     let mut opts = Args {
         targets: vec![],
         snapshot: false,
@@ -100,7 +122,7 @@ fn parse_args() -> Result<Args, String> {
     if opts.targets.is_empty() {
         return Err("missing <folder> or <file>... argument".into());
     }
-    Ok(opts)
+    Ok(Command::Watch(opts))
 }
 
 fn run(args: Args) -> io::Result<()> {
@@ -185,7 +207,11 @@ fn main() {
         eprintln!("error: {}\n{USAGE}", dolos::log::clean(&err));
         std::process::exit(2)
     });
-    if let Err(err) = run(args) {
+    let result = match args {
+        Command::Watch(opts) => run(opts),
+        Command::Explore(root, log, question) => explore::run(&root, &log, &question),
+    };
+    if let Err(err) = result {
         if err.kind() == io::ErrorKind::BrokenPipe {
             return;
         }

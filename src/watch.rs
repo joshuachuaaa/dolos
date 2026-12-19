@@ -84,8 +84,17 @@ impl Reader {
         job.cwd = cwd.map(Into::into).or_else(|| self.native_cwd.clone());
 
         let runs = job.run_count;
-        let codex = job.worker() == Worker::Codex;
+        let worker = job.worker();
+        let codex = worker == Worker::Codex;
         let initial = self.first;
+        // OpenCode supplies wall times. Apply even the first batch as it is
+        // read, without buffering an entire log to reconstruct its timeline.
+        let replay = initial && worker != Worker::OpenCode;
+        let fallback = if initial {
+            meta.modified().unwrap_or(now).min(now)
+        } else {
+            now
+        };
         let mut events = Vec::new();
         self.log.read(file, &meta, bg.wait, |line| {
             let Some(mut event) = self.parser.parse(line, if codex { cwd } else { None }) else {
@@ -97,10 +106,10 @@ impl Reader {
                 }
                 *path = cwd.map(Into::into).or_else(|| self.native_cwd.clone());
             }
-            if initial {
+            if replay {
                 events.push(event);
             } else {
-                job.apply_event(event, now);
+                job.apply_event(event, fallback);
             }
         })?;
         self.first = !codex && meta.len() == 0;
@@ -113,6 +122,10 @@ impl Reader {
 
         if codex && self.replay.is_none() {
             self.refresh_model(job, !initial && job.run_count != runs, now, bg)?;
+        }
+        if worker == Worker::OpenCode {
+            job.warning = warning.or_else(|| self.log.warning().map(Into::into));
+            return Ok(());
         }
         let path = job.log_path.with_extension("err");
         let err = sidecar(

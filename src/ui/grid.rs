@@ -31,7 +31,7 @@ pub(super) fn draw(
     let area = board.grid;
     if board.active == 0 {
         let message = if jobs.is_empty() {
-            "  No jobs in progress. Waiting for *.agy.jsonl or *.codex.jsonl logs…"
+            "  No jobs in progress. Waiting for *.agy.jsonl, *.codex.jsonl or *.opencode.jsonl…"
         } else {
             "  No jobs in progress."
         };
@@ -198,6 +198,25 @@ fn panel(
     let mut lines = vec![stats(job, now, w, expected), action];
     if let Some(warning) = &job.warning {
         lines.push(truncate(warning, w).yellow().into());
+    }
+    // OpenCode run emits tool_use after the result, often between two polls.
+    if job.worker() == crate::log::Worker::OpenCode {
+        if let Some(HistoryEntry::Step(tool)) = job.history.last() {
+            if tool.outcome != StepOutcome::Running {
+                let color = if matches!(tool.outcome, StepOutcome::Error(_)) {
+                    Red
+                } else {
+                    Gray
+                };
+                lines.push(row(
+                    w,
+                    "Last: ".dark_gray(),
+                    &tool.label(),
+                    color.into(),
+                    Span::default(),
+                ));
+            }
+        }
     }
     let bg = job.background_tasks();
     for t in bg.iter().take(2) {

@@ -234,7 +234,7 @@ fn step(record: &crate::job::ToolStep, width: usize) -> Line<'static> {
     let color = match tool {
         "run_command" => LightBlue,
         "edit_file" | "write_file" => Yellow,
-        "read_file" => Cyan,
+        "read_file" | "list" | "glob" | "grep" => Cyan,
         "manage_task" => Magenta,
         "update_steps" => Green,
         _ => White,

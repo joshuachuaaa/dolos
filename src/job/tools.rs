@@ -69,7 +69,7 @@ impl JobState {
         target = clean(&target);
         target = match tool.as_str() {
             "run_command" => shorten_command(&target, cwd),
-            "read_file" | "write_file" | "edit_file" => shorten_path(&target, cwd),
+            "read_file" | "write_file" | "edit_file" | "list" => shorten_path(&target, cwd),
             _ => target,
         };
         let mut outcome = step.outcome;
@@ -215,7 +215,7 @@ impl JobState {
 }
 
 impl ToolStep {
-    fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         let target = &self.target;
         match self.name.as_str() {
             "run_command" if target.is_empty() => "running command".into(),

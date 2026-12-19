@@ -15,6 +15,7 @@ impl Parser {
             "thread.started" => {
                 *self = Self::default();
                 LogEvent::Init {
+                    at: None,
                     id: text(v, "thread_id"),
                     model: None,
                     cwd: cwd.map(str::to_owned),
@@ -104,6 +105,7 @@ impl Parser {
             _ => Action::Tool(kind.into(), String::new()),
         };
         Some(Step {
+            at: None,
             index,
             id: None,
             completed_item: done.then(|| kind.into()),

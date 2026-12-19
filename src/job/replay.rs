@@ -18,6 +18,12 @@ impl JobState {
         if self.worker() == Worker::Codex {
             return self.load_codex(events, mtime, created, mtime, &mut Sessions::default());
         }
+        if self.worker() == Worker::OpenCode {
+            for event in events {
+                self.apply_event(event, mtime);
+            }
+            return;
+        }
         // Agy has durations but no wall clock. Anchor replay at mtime so idle
         // time and stall detection survive reopening the board.
         if events.is_empty() {

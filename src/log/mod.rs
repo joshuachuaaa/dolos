@@ -1,15 +1,20 @@
 mod agy;
 mod codex;
+mod opencode;
 pub(crate) use codex::markdown_plan;
 
 pub use agy::{ErrEvent, parse_err_line};
 use serde_json::Value;
-use std::{path::Path, time::Duration};
+use std::{
+    path::Path,
+    time::{Duration, SystemTime},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Worker {
     Agy,
     Codex,
+    OpenCode,
 }
 
 impl Worker {
@@ -17,6 +22,7 @@ impl Worker {
         match self {
             Self::Agy => "agy",
             Self::Codex => "codex",
+            Self::OpenCode => "opencode",
         }
     }
 }
@@ -27,32 +33,48 @@ pub fn job_log(path: &Path) -> Option<(&str, Worker)> {
     match worker {
         "agy" => Some((name, Worker::Agy)),
         "codex" => Some((name, Worker::Codex)),
+        "opencode" => Some((name, Worker::OpenCode)),
         _ => None,
     }
 }
 
-pub struct Parser(Option<codex::Parser>);
+pub struct Parser(Format);
+
+enum Format {
+    Agy,
+    Codex(codex::Parser),
+    OpenCode(opencode::Parser),
+}
 
 impl Parser {
     pub fn new(worker: Worker) -> Self {
-        Self((worker == Worker::Codex).then(codex::Parser::default))
+        Self(match worker {
+            Worker::Agy => Format::Agy,
+            Worker::Codex => Format::Codex(Default::default()),
+            Worker::OpenCode => Format::OpenCode(Default::default()),
+        })
     }
 
     pub fn parse(&mut self, line: &str, cwd: Option<&str>) -> Option<LogEvent> {
         let v: Value = serde_json::from_str(line).ok()?;
-        if let Some(parser) = &mut self.0 {
-            parser.parse(&v, cwd)
-        } else {
-            agy::parse(&v, cwd)
+        match &mut self.0 {
+            Format::Agy => agy::parse(&v, cwd),
+            Format::Codex(parser) => parser.parse(&v, cwd),
+            Format::OpenCode(parser) => parser.parse(&v, cwd),
         }
     }
 }
 
 pub enum LogEvent {
     Init {
+        at: Option<SystemTime>,
         id: Option<String>,
         model: Option<String>,
         cwd: Option<String>,
+    },
+    Usage {
+        at: Option<SystemTime>,
+        tokens: u64,
     },
     Step(Step),
     Result(Report),
@@ -60,6 +82,7 @@ pub enum LogEvent {
 
 #[derive(Default)]
 pub struct Report {
+    pub at: Option<SystemTime>,
     pub id: Option<String>,
     pub status: String,
     pub response: String,
@@ -69,6 +92,7 @@ pub struct Report {
 }
 
 pub struct Step {
+    pub at: Option<SystemTime>,
     pub index: u64,
     pub id: Option<String>,
     // Only item.completed consumes a rollout record. Plan updates can also be Done.

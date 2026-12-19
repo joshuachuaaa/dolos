@@ -8,7 +8,8 @@
 
 # Dolos
 
-A terminal dashboard that watches your coding agents (agy and Codex) work.
+A terminal dashboard that watches agy, Codex and OpenCode jobs. Watching logs
+works offline. You can also ask OpenCode to trace code through a Git folder.
 
 ![Dolos showing two working agents and two jobs in Finished](assets/screenshot.png)
 
@@ -36,6 +37,49 @@ fresh history. Use regular files on local storage for logs and side files.
 Snapshots print one plain text frame. Add `--ansi` to keep terminal colours.
 If two jobs share a name, pass the log path to `--snapshot-detail`. Snapshots
 allow up to two seconds of waiting for background replies in total.
+
+## Explore a source folder with OpenCode
+
+Use `--explore` when you want a repository question answered with file and
+line references. The model receives the question and the results of the tools
+it calls. This may incur provider charges. Choose a folder whose contents
+you can share, including local edits.
+
+Install OpenCode v2 (tested with 2.6.4) and configure LithosAI in OpenCode.
+The default route is `lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max`.
+Check available models with `opencode models`. To choose another configured
+route, set `DOLOS_OPENCODE_MODEL`. Dolos uses OpenCode's existing credentials.
+
+From this repository, run the following in a terminal.
+
+```sh
+mkdir -p scratch
+dolos --explore src scratch/trace.opencode.jsonl "Where does a log line become a dashboard row? Cite files and lines."
+dolos --snapshot-detail trace scratch
+```
+
+The command prints the answer and creates a new, owner-only log. Give each
+run a fresh filename. To follow progress, open `dolos scratch` in another
+terminal. In the pipeline, use a path like `"$PIPELINE_LOGS/trace.opencode.jsonl"`
+to see it alongside the builders. Ordinary watching and snapshots never call
+OpenCode or a model.
+
+- OpenCode runs with a temporary agent profile that permits `glob`, `grep`
+  and `read` (files and directories). Shell commands, edits and subagents
+  are disabled. Each request has a 16-step limit and a five-minute timeout.
+- The tools see a temporary copy of Git-tracked UTF-8 text under the chosen
+  folder, including changes on disk. Dolos skips symlinks, hidden paths,
+  JSONL logs, OpenCode project settings, agent instruction files and several
+  common key and credential filenames. These filters cannot identify all
+  secrets. Files above 1 MiB are skipped. For more than 10,000 eligible
+  files or 64 MiB, choose a smaller folder.
+- Dolos removes the copy when the command exits normally or handles Ctrl-C.
+  The log includes tool targets, messages, timing, usage and errors. It omits
+  raw tool output and reasoning text. Responses can quote source. OpenCode
+  archives the session in its own storage.
+
+To preview the history offline with a synthetic stream, run
+`dolos --snapshot-detail walk tests/fixtures/opencode`.
 
 ## Keys
 
@@ -90,6 +134,14 @@ skips lines larger than 16 MiB.
   `init.model` and uses `init.cwd` when the side file is absent.
   Startup replay estimates event times from step durations, anchored to
   the log's modification time. Older stderr diagnostics are shown separately.
+- For **OpenCode** `run --format json`, use `<job>.opencode.jsonl`.
+  Dolos reads millisecond timestamps, groups tool steps into a single run
+  and adds output and reasoning tokens across steps. The panel shows the
+  last completed tool. History shows tool targets and durations. A
+  `step_finish` with reason `tool-calls` keeps the job active, `stop` ends
+  it successfully and an error marks it stopped. The explorer records the
+  requested model and folder. Raw streams may omit both and can contain
+  full tool output, so keep them private.
 - For **Codex** `exec --json`, use `<job>.codex.jsonl` and `<job>.codex.err`.
   Dolos matches the thread ID to a rollout under `~/.codex/sessions/`.
   On startup, Dolos matches completed items in order to recover their times.

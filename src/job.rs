@@ -123,7 +123,12 @@ impl JobState {
     }
 
     pub fn apply_event(&mut self, event: LogEvent, now: SystemTime) {
-        self.apply_at(event, Some(now));
+        let at = match &event {
+            LogEvent::Init { at, .. } | LogEvent::Usage { at, .. } => *at,
+            LogEvent::Step(step) => step.at,
+            LogEvent::Result(report) => report.at,
+        };
+        self.apply_at(event, Some(at.unwrap_or(now).min(now)));
     }
 
     fn apply_at(&mut self, event: LogEvent, now: Option<SystemTime>) {
@@ -136,23 +141,30 @@ impl JobState {
             .zip(self.run.start)
             .and_then(|(t, start)| t.duration_since(start).ok());
         match event {
-            LogEvent::Init { id, model, cwd } => {
+            LogEvent::Init { id, model, cwd, .. } => {
                 self.interrupt();
                 self.run_count += 1;
                 self.run = Run {
                     start: now,
                     ..Run::default()
                 };
-                if id.is_some() || self.worker() == Worker::Codex {
+                if id.is_some() || self.worker() != Worker::Agy {
                     self.conversation_id = id;
                 }
                 self.cwd = cwd;
-                self.model = model.as_deref().map(Model::agy);
+                self.model = model.as_deref().map(|raw| match self.worker() {
+                    Worker::OpenCode => Model::opencode(raw),
+                    _ => Model::agy(raw),
+                });
                 self.checklist.clear();
                 self.latest_status = None;
                 self.last_failed = None;
                 let header = HistoryEntry::RunHeader(self.run_count, model, self.cwd.clone());
                 self.history.push(header);
+            }
+            LogEvent::Usage { tokens, .. } => {
+                let totals = self.totals_for(None);
+                totals.steps = totals.steps.saturating_add(tokens);
             }
             LogEvent::Step(step) => {
                 if self.conversation_id.is_none() {
@@ -186,6 +198,7 @@ impl JobState {
             _ => return,
         };
         let index = step.index;
+        let opencode = self.worker() == Worker::OpenCode;
         let run = &mut self.run;
         if !delta.is_empty() {
             run.messages.entry(index).or_default().push_str(&delta);
@@ -214,7 +227,7 @@ impl JobState {
                 // A torn turn.completed must not hide an already complete answer.
                 run.answer = Some(self.history.len());
             }
-            if !answer || self.latest_status.is_none() {
+            if !answer || opencode || self.latest_status.is_none() {
                 self.latest_status = Some(first_line(&text));
             }
             let entry = HistoryEntry::StatusMessage(elapsed, text.trim().into());
@@ -264,7 +277,7 @@ impl JobState {
         self.interrupt();
         self.run.duration = elapsed;
         self.run.ended = true;
-        if self.worker() == Worker::Codex {
+        if self.worker() != Worker::Agy {
             for item in &mut self.checklist {
                 if item.status == ChecklistStatus::InProgress {
                     item.status = ChecklistStatus::Pending;
@@ -277,8 +290,14 @@ impl JobState {
     }
 
     fn finish(&mut self, mut report: Report, elapsed: Option<Duration>) {
+        let opencode = self.worker() == Worker::OpenCode;
         let totals = self.totals_for(report.id.take());
-        totals.result = totals.result.max(report.tokens);
+        if opencode {
+            // OpenCode reports a delta on every step_finish, including the last.
+            totals.steps = totals.steps.saturating_add(report.tokens);
+        } else {
+            totals.result = totals.result.max(report.tokens);
+        }
         let elapsed = report
             .duration
             .map(|total| {

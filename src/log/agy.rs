@@ -12,6 +12,7 @@ pub(super) fn parse(v: &Value, cwd: Option<&str>) -> Option<LogEvent> {
     };
     Some(match kind {
         "init" => LogEvent::Init {
+            at: None,
             id: text(v, "conversation_id").or_else(id),
             model: text(data, "model"),
             cwd: cwd
@@ -19,6 +20,7 @@ pub(super) fn parse(v: &Value, cwd: Option<&str>) -> Option<LogEvent> {
                 .or_else(|| data["cwd"].as_str().map(str::to_owned)),
         },
         "result" => LogEvent::Result(Report {
+            at: None,
             id: id().or_else(|| text(v, "conversation_id")),
             status: text(data, "status").unwrap_or_else(|| "UNKNOWN".into()),
             response: text(data, "response").unwrap_or_default(),
@@ -46,6 +48,7 @@ pub(super) fn parse(v: &Value, cwd: Option<&str>) -> Option<LogEvent> {
                 _ => Action::Other,
             };
             LogEvent::Step(Step {
+                at: None,
                 index: data["step_index"].as_u64()?,
                 id: id(),
                 completed_item: None,
