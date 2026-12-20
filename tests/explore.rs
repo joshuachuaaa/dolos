@@ -175,3 +175,76 @@ fn interrupted_exploration_reaps_the_worker_and_removes_its_copy() {
     let w = watch(root);
     assert!(w.jobs[0].stop_reason().unwrap().contains("cancelled"));
 }
+
+#[test]
+fn diagnosis_is_opt_in_scoped_to_latest_failure_and_matches_local_preview() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let _ = setup(
+        dir,
+        r#"
+        cat > "$TEST_ROOT/prompt"
+        test "$(find . -type f)" = "./src/lib.rs"
+        cat "$TEST_ROOT/events"
+    "#,
+    );
+    let failed = dir.join("failed.codex.jsonl");
+    fs::write(&failed, r#"{"type":"thread.started"}
+{"type":"turn.failed","error":{"message":"old reason"}}
+{"type":"thread.started"}
+{"type":"item.completed","item":{"id":1,"type":"file_change","changes":[{"path":"src/lib.rs","kind":"update"}]}}
+{"type":"item.completed","item":{"id":2,"type":"command_execution","command":"cargo test parse","exit_code":37,"aggregated_output":"private raw output"}}
+{"type":"turn.failed","error":{"message":"API_KEY=do-not-forward"}}
+"#).unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_dolos"))
+            .current_dir(dir)
+            .env("TEST_ROOT", dir)
+            .env(
+                "PATH",
+                format!("{}:{}", dir.display(), env::var("PATH").unwrap()),
+            )
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let preview = call(&["--diagnose-preview", "failed.codex.jsonl"]);
+    assert!(preview.status.success());
+    let text = String::from_utf8(preview.stdout).unwrap();
+    assert!(
+        text.contains("cargo test parse") && text.contains("37") && text.contains("src/lib.rs")
+    );
+    assert!(text.contains("[withheld]"));
+    for private in ["do-not-forward", "private raw output", "old reason"] {
+        assert!(!text.contains(private));
+    }
+    let prompt = dir.join("prompt");
+    assert!(!prompt.exists());
+    let success = call(&["--diagnose", "repo/source", "events", "out.opencode.jsonl"]);
+    assert!(!success.status.success());
+    fs::copy(dir.join("events"), dir.join("ok.opencode.jsonl")).unwrap();
+    assert!(
+        !call(&[
+            "--diagnose",
+            "repo/source",
+            "ok.opencode.jsonl",
+            "out.opencode.jsonl"
+        ])
+        .status
+        .success()
+    );
+    assert!(!prompt.exists());
+    let result = call(&[
+        "--diagnose",
+        "repo/source",
+        "failed.codex.jsonl",
+        "out.opencode.jsonl",
+    ]);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(fs::read_to_string(prompt).unwrap(), text);
+    assert!(
+        fs::read_to_string(dir.join("out.opencode.jsonl"))
+            .unwrap()
+            .contains("See src/lib.rs")
+    );
+}

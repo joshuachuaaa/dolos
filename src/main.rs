@@ -1,3 +1,4 @@
+mod diagnose;
 mod explore;
 
 use crossterm::event::{self, Event, KeyEventKind};
@@ -17,7 +18,10 @@ const USAGE: &str = "Usage:
   dolos [options] <file>...         Watch specific job log files
   dolos --explore <folder> <job.opencode.jsonl> \"question\"
                                    Ask OpenCode about tracked text in a Git folder.
-                                   Sends selected content to the configured model.
+  dolos --diagnose-preview <log>   Print the diagnosis prompt locally
+  dolos --diagnose <folder> <log> <new.opencode.jsonl>
+                                   Ask OpenCode to investigate the latest failure.
+                                   Explore and diagnose send context to the model.
 
 Options:
   --snapshot                       Print one grid frame and exit
@@ -41,6 +45,7 @@ struct Args {
 
 enum Command {
     Watch(Args),
+    Diagnose(PathBuf, Option<(PathBuf, PathBuf)>),
     Explore(PathBuf, PathBuf, String),
 }
 
@@ -50,17 +55,28 @@ fn parse_args() -> Result<Command, String> {
         .map(|a| a.into_string().map_err(|_| "invalid UTF-8 argument"))
         .collect::<Result<Vec<_>, _>>()?
         .into_iter();
-    if args
-        .as_slice()
-        .first()
-        .is_some_and(|arg| arg == "--explore")
-    {
-        let [_, root, log, question] = args.as_slice() else {
-            return Err(
-                "--explore needs a folder, a new .opencode.jsonl log and one question".into(),
-            );
-        };
-        return Ok(Command::Explore(root.into(), log.into(), question.clone()));
+    match args.as_slice() {
+        [mode, root, log, question] if mode == "--explore" => {
+            return Ok(Command::Explore(root.into(), log.into(), question.clone()));
+        }
+        [mode, root, log, output] if mode == "--diagnose" => {
+            return Ok(Command::Diagnose(
+                log.into(),
+                Some((root.into(), output.into())),
+            ));
+        }
+        [mode, log] if mode == "--diagnose-preview" => {
+            return Ok(Command::Diagnose(log.into(), None));
+        }
+        [mode, ..]
+            if matches!(
+                mode.as_str(),
+                "--explore" | "--diagnose" | "--diagnose-preview"
+            ) =>
+        {
+            return Err(format!("wrong number of arguments for {mode}"));
+        }
+        _ => {}
     }
     let mut opts = Args {
         targets: vec![],
@@ -220,6 +236,10 @@ fn main() {
     });
     let result = match args {
         Command::Watch(opts) => run(opts),
+        Command::Diagnose(log, target) => diagnose::prompt(&log).and_then(|prompt| match target {
+            Some((root, output)) => explore::run(&root, &output, &prompt),
+            None => writeln!(io::stdout().lock(), "{prompt}"),
+        }),
         Command::Explore(root, log, question) => explore::run(&root, &log, &question),
     };
     if let Err(err) = result {
