@@ -152,7 +152,6 @@ fn parse_args() -> Result<Command, String> {
 }
 
 fn run(args: Args) -> io::Result<()> {
-    let mut watcher = Watcher::new(args.targets, args.snapshot);
     let mut view = ViewState {
         expected: args.expected,
         overview: args.overview,
@@ -160,8 +159,9 @@ fn run(args: Args) -> io::Result<()> {
     };
     let clock = Instant::now();
     let now = SystemTime::now();
-    watcher.poll(now, &mut view.selected)?;
     if args.snapshot {
+        let mut watcher = Watcher::new(args.targets, true);
+        watcher.poll(now, &mut view.selected)?;
         if let Some(name) = args.detail {
             let mut matches = watcher.jobs.iter().enumerate().filter(|(_, j)| {
                 j.name == name
@@ -194,34 +194,39 @@ fn run(args: Args) -> io::Result<()> {
         }
         Ok(Rect::new(0, 0, w, h))
     };
+    let mut live = dolos::live::Live::start(args.targets)?;
     let mut area = size()?;
     let mut terminal = ratatui::try_init_with_options(TerminalOptions {
         viewport: Viewport::Fixed(area),
     })?;
     let result = (|| {
         let mut last = Instant::now();
+        let mut dirty = true;
         loop {
-            let current = size()?;
-            if current != area {
-                terminal.resize(current)?;
-                area = current;
+            dirty |= live.update(&mut view.selected)?;
+            if dirty || last.elapsed() >= POLL {
+                let current = size()?;
+                if current != area {
+                    terminal.resize(current)?;
+                    area = current;
+                }
+                terminal.draw(|frame| {
+                    if live.loading {
+                        frame.render_widget("  Reading job logs…  q: quit", frame.area());
+                    } else {
+                        ui::draw(frame, &live.jobs, &view, now + clock.elapsed());
+                    }
+                })?;
+                dirty = false;
+                last = Instant::now();
             }
-            let frame = terminal
-                .draw(|frame| ui::draw(frame, &watcher.jobs, &view, now + clock.elapsed()))?;
-            if event::poll(POLL.saturating_sub(last.elapsed()))? {
-                match event::read()? {
-                    Event::Key(key)
-                        if key.kind == KeyEventKind::Press
-                            && view.key(key, &watcher.jobs, frame.area) =>
-                    {
+            if event::poll(Duration::from_millis(50))? {
+                dirty = true;
+                if let Event::Key(key) = event::read()? {
+                    if key.kind == KeyEventKind::Press && view.key(key, &live.jobs, area) {
                         return Ok(());
                     }
-                    _ => {}
                 }
-            }
-            if last.elapsed() >= POLL {
-                watcher.poll(now + clock.elapsed(), &mut view.selected)?;
-                last = Instant::now();
             }
         }
     })();

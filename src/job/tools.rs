@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::{same_command, shorten_command, shorten_path};
 
+#[derive(Clone)]
 pub struct Active {
     pub step_index: u64,
     pub command: String,

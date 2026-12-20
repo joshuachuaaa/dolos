@@ -98,7 +98,7 @@ impl HistoryIndex {
         }
     }
 
-    fn update(&mut self, history: &[HistoryEntry], width: usize) {
+    fn update(&mut self, history: &crate::job::History, width: usize) {
         if self.width != width {
             self.width = width;
             self.rows.clear();

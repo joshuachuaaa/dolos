@@ -80,7 +80,7 @@ pub enum LogEvent {
     Result(Report),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Report {
     pub at: Option<SystemTime>,
     pub id: Option<String>,

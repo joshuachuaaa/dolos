@@ -1,3 +1,5 @@
+mod history;
+pub use history::History;
 mod replay;
 mod tools;
 
@@ -21,6 +23,7 @@ pub enum JobStatus {
     Stalled,
 }
 
+#[derive(Clone)]
 pub struct ToolStep {
     pub index: u64,
     pub elapsed: Option<Duration>,
@@ -30,6 +33,7 @@ pub struct ToolStep {
     pub outcome: StepOutcome,
 }
 
+#[derive(Clone)]
 pub enum HistoryEntry {
     RunHeader(usize, Option<String>, Option<String>),
     Step(ToolStep),
@@ -37,6 +41,7 @@ pub enum HistoryEntry {
     FinalReport(Option<Duration>, Report),
 }
 
+#[derive(Clone)]
 pub struct FailedCommand {
     pub command: String,
     pub exit_code: i32,
@@ -88,7 +93,7 @@ pub struct JobState {
     pub changed_files: Option<usize>,
     pub files: Vec<crate::files::FileRow>,
     pub(crate) trace: crate::files::Trace,
-    pub history: Vec<HistoryEntry>,
+    pub history: History,
     pub(crate) layout: std::cell::RefCell<crate::ui::HistoryIndex>,
     run: Run,
     totals: HashMap<String, Totals>,
@@ -114,6 +119,40 @@ impl JobState {
             log_path,
             ..Self::default()
         }
+    }
+
+    // A read-only frame needs neither parser bookkeeping nor partial text.
+    pub(crate) fn display_copy(&self) -> Self {
+        let mut snapshot = Self {
+            name: self.name.clone(),
+            log_path: self.log_path.clone(),
+            cwd: self.cwd.clone(),
+            model: self.model.clone(),
+            conversation_id: self.conversation_id.clone(),
+            run_count: self.run_count,
+            last_activity_at: self.last_activity_at,
+            checklist: self.checklist.clone(),
+            latest_status: self.latest_status.clone(),
+            last_failed: self.last_failed.clone(),
+            unavailable: self.unavailable.clone(),
+            warning: self.warning.clone(),
+            changed_files: self.changed_files,
+            files: self.files.clone(),
+            history: self.history.clone(),
+            run: Run {
+                start: self.run.start,
+                duration: self.run.duration,
+                ended: self.run.ended,
+                stop: self.run.stop.clone(),
+                waiting: self.run.waiting,
+                writing: self.run.writing,
+                open: self.run.open.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        snapshot.totals_for(None).result = self.tokens_used();
+        snapshot
     }
 
     pub fn worker(&self) -> Worker {
@@ -268,7 +307,7 @@ impl JobState {
     fn interrupt(&mut self) {
         self.trace.interrupt();
         for &i in self.run.steps.values() {
-            if let HistoryEntry::Step(step) = &mut self.history[i] {
+            if let Some(HistoryEntry::Step(step)) = self.history.get_mut(i) {
                 if step.outcome == StepOutcome::Running {
                     step.outcome = StepOutcome::Interrupted;
                 }
