@@ -29,14 +29,66 @@ dolos --snapshot --ansi --size 144x29 examples/demo
 dolos --snapshot-detail csv-reader examples/demo
 ```
 
-Dolos scans for new logs and appended records, then waits half a second
-before the next poll. It drops deleted directory entries and marks missing
+A background thread scans for new logs and appended records, then waits half
+a second before the next poll. You can quit while the first scan is in
+progress. Dolos drops deleted directory entries and marks missing
 explicit files as unavailable. A replacement or detected rewrite starts a
 fresh history. Use regular files on local storage for logs and side files.
 
 Snapshots print one plain text frame. Add `--ansi` to keep terminal colours.
 If two jobs share a name, pass the log path to `--snapshot-detail`. Snapshots
 allow up to two seconds of waiting for background replies in total.
+
+## Check for overlapping work
+
+Open `dolos examples/team` and press `f` to see files grouped by overlap.
+The demo uses synthetic logs from all three workers. These commands also
+work offline without an agent account.
+
+```sh
+dolos --snapshot-files examples/team
+dolos --snapshot-stats --rates examples/team/rates.json examples/team
+dolos --diagnose-preview examples/team/verify.agy.jsonl
+```
+
+The Files view shows reads (`R`), writes (`W`) and both (`R+W`) in each
+job's latest run. On the board, `[f]` marks possible conflicts.
+
+- **Writers** means multiple active jobs wrote or started writing the same
+  path. **Read/write** means one writer and at least one reader.
+- **Merge risk** and **Linked R/W** flag overlaps at the same repository
+  path across linked Git worktrees. The working copies are separate.
+- **Shared read** and **Ended** rows stay visible without raising alerts.
+  A new run clears that job's previous file list.
+
+Use absolute worktree paths in the logs or `<job>.cwd` files so Dolos can
+match relative filenames across jobs. It tracks structured file operations
+and infers a few simple reads such as `cat src/lib.rs`. It cannot see every
+shell operation or prove that two accesses happened simultaneously.
+
+## Compare worker performance
+
+Press `s` or run `dolos --snapshot-stats <folder>` to group runs by worker
+and model. **Runs** includes ongoing work. **OK** counts successes and
+**Stop** includes failures and incomplete runs replaced by a new run.
+**Mean OK** averages successful runs with known durations. **Retry %** is
+the share of commands with a recorded exit code that repeated a failed
+command in the same run. Wider terminals show the raw counts too.
+
+Dolos uses reported USD costs when available. To estimate missing costs
+from token counts, pass `--rates <file>` to the board or a snapshot.
+Use exact model names from the performance table, excluding the worker
+prefix. Prices are USD per million tokens. The demo uses fictional rates.
+
+```json
+{
+  "lumen-2-low": {"input": 1.0, "output": 3.0}
+}
+```
+
+Estimates use one input rate including cached tokens and one output rate
+including reasoning. `~` means estimated, `*` indicates a partial total
+and `—` means no value is available. No pricing service is contacted.
 
 ## Explore a source folder with OpenCode
 
@@ -81,13 +133,34 @@ OpenCode or a model.
 To preview the history offline with a synthetic stream, run
 `dolos --snapshot-detail walk tests/fixtures/opencode`.
 
+## Diagnose a failure
+
+Run `dolos --diagnose-preview <job-log>` to inspect the proposed prompt
+locally. It includes the latest run's stop reason, last unresolved command
+failure, up to four tool errors and up to sixteen observed file paths. Dolos
+omits raw tool output and withholds some common credential patterns. Check
+the preview and the source folder for sensitive data before sharing either.
+
+To send the prompt and allow read-only exploration through the configured
+model, run the following with your own source folder and failed job log.
+This uses the same limits as `--explore` and may incur provider charges.
+
+```sh
+dolos --diagnose src scratch/build.agy.jsonl scratch/diagnosis.opencode.jsonl
+```
+
+Dolos rebuilds the prompt from the log at invocation time. The model can
+suggest a cause, a fix and a way to verify it. Dolos never starts a diagnosis
+automatically.
+
 ## Keys
 
 | Screen | Keys |
 | --- | --- |
-| Board | Arrows or `h j k l` move between jobs. Press `↓` or `j` on the bottom grid row to enter Finished. Keep moving down to see older jobs. `Enter` opens the selected job's history. |
+| Board | Arrows or `h j k l` move between jobs. Press `↓` or `j` on the bottom grid row to enter Finished. Keep moving down to see older jobs. `Enter` opens the selected job's history. `f` opens Files and `s` opens Performance. |
+| Files and Performance | `↑ ↓` or `k j` scroll. `PgUp PgDn` move a page. `Home End` jump to the ends. Use `f` or `s` to switch or toggle views and `Esc` to return to the board. |
 | History | `↑ ↓` or `k j` scroll. `PgUp PgDn` move a page. `Home` jumps to the start, `End` follows new entries and `Esc` returns to the board. |
-| Both | `q` or `Ctrl-C` quits. |
+| Any | `q` or `Ctrl-C` quits. |
 
 ## Working panels and Finished
 
@@ -172,12 +245,19 @@ To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/`, copy `
 `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then type `/fable-agy-pipeline` in Claude Code. The
 skill opens Dolos on the folder named by `PIPELINE_LOGS`. It expects a `fable-architect` subagent and the `agy` CLI.
 
+Both `launch-agy.sh` and `resume-agy.sh` return agy's exit status so the
+caller can detect a failed worker. Refresh both scripts if you installed
+the skill by copying it.
+
 ## Development
 
+GitHub Actions runs the following checks on pull requests and pushes to
+`main`. Tests use synthetic logs, temporary repositories and local stubs.
+
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
 cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
 ## Licence

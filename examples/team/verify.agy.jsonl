@@ -1,0 +1,5 @@
+{"event":"init","conversation_id":"demo-verify","init":{"model":"lumen-2-low","cwd":"/example/books"}}
+{"event":"step_update","step_update":{"step_index":1,"step_type":"tool","tool_name":"read_file","state":"DONE","tool_info":{"parameters":{"Path":"tests/header.rs"}}}}
+{"event":"step_update","step_update":{"step_index":2,"step_type":"tool","tool_name":"run_command","state":"DONE","tool_info":{"parameters":{"CommandLine":"cargo test header"},"output":"Command exited with code 101."}}}
+{"event":"step_update","step_update":{"step_index":3,"step_type":"tool","tool_name":"run_command","state":"DONE","tool_info":{"parameters":{"CommandLine":"cargo test header"},"output":"Command exited with code 101."}}}
+{"event":"result","result":{"status":"FAILED","duration_seconds":42,"usage":{"input_tokens":2500,"output_tokens":400,"thinking_tokens":100}}}

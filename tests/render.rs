@@ -729,3 +729,41 @@ fn closed_stdout_is_a_normal_exit() {
         .unwrap();
     assert!(status.success());
 }
+
+#[test]
+fn team_demo_compares_files_and_performance_offline() {
+    let dir = Path::new("examples/team");
+    let files = snapshot(dir, &["--snapshot-files"]);
+    assert_eq!(files.matches("Writers").count(), 2);
+    for label in ["Read/write", "Shared read", "Ended", "tests/header.rs"] {
+        assert!(files.contains(label), "{files}");
+    }
+    let stats = snapshot(
+        dir,
+        &["--snapshot-stats", "--rates", "examples/team/rates.json"],
+    );
+    for label in ["50.0%", "~$0.0040", "34s", "$0.0090", "example/flash"] {
+        assert!(stats.contains(label), "{stats}");
+    }
+    let prompt = snapshot(&dir.join("verify.agy.jsonl"), &["--diagnose-preview"]);
+    assert!(prompt.contains("cargo test header") && prompt.contains("tests/header.rs"));
+    let mut w = Watcher::new(vec![dir.into()], true);
+    let now = std::time::SystemTime::now();
+    w.poll(now, &mut 0).unwrap();
+    let mut view = ViewState::default();
+    for (key, title) in [
+        (Char('f'), "Files"),
+        (Char('s'), "Performance"),
+        (Esc, "Finished"),
+        (Char('s'), "Performance"),
+        (Char('s'), "Finished"),
+    ] {
+        press(&mut view, &w.jobs, key);
+        let text = render_to_string(&w.jobs, &view, now, 89, 21, false);
+        assert!(text.contains(title), "{text}");
+        if view.overview.is_some() {
+            let narrow = render_to_string(&w.jobs, &view, now, 20, 6, false);
+            assert!(narrow.contains(title), "{narrow}");
+        }
+    }
+}

@@ -1,0 +1,4 @@
+{"type":"step_start","sessionID":"audit","cwd":"/example/books","model":"example/flash"}
+{"type":"tool_use","part":{"tool":"read","id":"a","state":{"status":"completed","input":{"path":"docs/format.md"}}}}
+{"type":"tool_use","part":{"tool":"read","id":"b","state":{"status":"completed","input":{"path":"tests/header.rs"}}}}
+{"type":"step_finish","part":{"reason":"tool-calls","cost":0.003,"tokens":{"input":1240,"output":56,"reasoning":10}}}
