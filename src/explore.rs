@@ -220,7 +220,8 @@ fn capture(log: &mut File, mut reader: impl BufRead, dir: &Path) -> io::Result<(
                 record["part"] = json!({"text":answer});
             }
             Some("step_finish") => {
-                record["part"] = json!({"reason":part["reason"],"tokens":part["tokens"]});
+                record["part"] =
+                    json!({"reason":part["reason"],"tokens":part["tokens"],"cost":part["cost"]});
                 match part["reason"].as_str() {
                     Some("tool-calls") => answer.clear(),
                     Some("stop") => {

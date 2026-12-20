@@ -45,7 +45,7 @@ pub enum HistoryEntry {
 pub struct FailedCommand {
     pub command: String,
     pub exit_code: i32,
-    original: (Option<String>, String),
+    original: crate::ui::CommandKey,
     pub failed_at: Option<SystemTime>,
 }
 
@@ -56,6 +56,7 @@ pub struct CurrentAction {
 
 #[derive(Default)]
 struct Totals {
+    charge: crate::stats::Charge,
     duration: Duration,
     result: u64,
     steps: u64,
@@ -74,6 +75,7 @@ struct Run {
     writing: Option<(u64, Option<SystemTime>)>,
     open: Vec<tools::Active>,
     steps: HashMap<u64, usize>,
+    failed_commands: HashSet<crate::ui::CommandKey>,
 }
 
 #[derive(Default)]
@@ -94,6 +96,7 @@ pub struct JobState {
     pub files: Vec<crate::files::FileRow>,
     pub(crate) trace: crate::files::Trace,
     pub history: History,
+    pub(crate) performance: crate::stats::Performance,
     pub(crate) layout: std::cell::RefCell<crate::ui::HistoryIndex>,
     run: Run,
     totals: HashMap<String, Totals>,
@@ -139,6 +142,7 @@ impl JobState {
             changed_files: self.changed_files,
             files: self.files.clone(),
             history: self.history.clone(),
+            performance: self.performance.clone(),
             run: Run {
                 start: self.run.start,
                 duration: self.run.duration,
@@ -184,6 +188,12 @@ impl JobState {
         match event {
             LogEvent::Init { id, model, cwd, .. } => {
                 self.interrupt();
+                self.archive_run();
+                self.performance.route = if self.worker() == Worker::OpenCode {
+                    model.clone()
+                } else {
+                    None
+                };
                 self.run_count += 1;
                 self.run = Run {
                     start: now,
@@ -205,7 +215,8 @@ impl JobState {
                 let header = HistoryEntry::RunHeader(self.run_count, model, self.cwd.clone());
                 self.history.push(header);
             }
-            LogEvent::Usage { tokens, .. } => {
+            LogEvent::Usage { tokens, charge, .. } => {
+                self.performance.current.charge(charge);
                 let totals = self.totals_for(None);
                 totals.steps = totals.steps.saturating_add(tokens);
             }
@@ -342,6 +353,13 @@ impl JobState {
         } else {
             totals.result = totals.result.max(report.tokens);
         }
+        let charge = if opencode {
+            report.charge
+        } else {
+            let delta = report.charge.delta(totals.charge);
+            totals.charge = report.charge;
+            delta
+        };
         let elapsed = report
             .duration
             .map(|total| {
@@ -350,6 +368,7 @@ impl JobState {
                 delta
             })
             .or(elapsed);
+        self.performance.current.charge(charge);
         let reason = if !report.denied.is_empty() {
             Some(format!("refused {}", report.denied.join(", ")))
         } else if !report.status.eq_ignore_ascii_case("SUCCESS") {
@@ -397,6 +416,10 @@ impl JobState {
 
     pub fn stop_reason(&self) -> Option<&str> {
         self.run.stop.as_deref()
+    }
+
+    pub(crate) fn completed_duration(&self) -> Option<Duration> {
+        self.run.duration
     }
 
     pub fn run_elapsed(&self, now: SystemTime) -> Option<Duration> {

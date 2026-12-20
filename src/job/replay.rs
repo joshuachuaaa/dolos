@@ -110,6 +110,7 @@ impl JobState {
             .rev()
         {
             let mut times = vec![None; run.len()];
+            let mut run_model = None;
             let session = match &run[0] {
                 LogEvent::Init { id: Some(id), .. } => sessions.get(id).map(|s| (id, s)),
                 _ => None,
@@ -124,9 +125,10 @@ impl JobState {
                 }
                 if let Some(turn) = turn {
                     turn.time_events(run, &mut times);
+                    run_model = turn.model.clone();
                 }
             }
-            runs.push(times);
+            runs.push((times, run_model));
         }
 
         let shift = |at: SystemTime| match sessions.demo_end {
@@ -134,14 +136,20 @@ impl JobState {
             None => Some(at.min(now)),
         };
         let run_count = runs.len();
-        let times = runs.into_iter().rev().flatten();
-        for (event, at) in events.into_iter().zip(times) {
-            let at = at.and_then(shift).or(match event {
-                LogEvent::Init { .. } if self.run_count == 0 => created,
-                LogEvent::Result(_) if self.run_count == run_count => Some(mtime),
-                _ => None,
-            });
-            self.apply_at(event, at);
+        let mut events = events.into_iter();
+        for (times, run_model) in runs.into_iter().rev() {
+            for (i, at) in times.into_iter().enumerate() {
+                let event = events.next().unwrap();
+                let at = at.and_then(shift).or(match event {
+                    LogEvent::Init { .. } if self.run_count == 0 => created,
+                    LogEvent::Result(_) if self.run_count == run_count => Some(mtime),
+                    _ => None,
+                });
+                self.apply_at(event, at);
+                if i == 0 {
+                    self.model = run_model.clone();
+                }
+            }
         }
         self.model = model;
         self.last_activity_at = last.and_then(shift).or(Some(mtime));

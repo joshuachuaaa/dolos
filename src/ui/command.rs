@@ -99,30 +99,34 @@ fn invocation(command: &str) -> Option<(Vec<&str>, Vec<&str>)> {
     }
 }
 
-pub(crate) fn same_command(previous: &str, next: &str) -> bool {
-    if previous == next {
-        return true;
+// Use the same command identity for the panel and the retry rate, even when
+// failures of several different commands are interleaved.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct CommandKey {
+    root: Option<String>,
+    dirs: Vec<String>,
+    args: Vec<String>,
+}
+
+pub(crate) fn command_key(root: Option<String>, command: &str) -> CommandKey {
+    let (dirs, mut args) = invocation(command).unwrap_or_else(|| (vec![], vec![command]));
+    if let [program, script, ..] = args.as_slice() {
+        let interpreter = matches!(
+            program.rsplit('/').next(),
+            Some("python" | "python3" | "node" | "ruby" | "perl" | "sh" | "bash" | "zsh")
+        );
+        // Don't mistake an option or subcommand (python -c, cargo test) for a script.
+        if !script.starts_with('-')
+            && (interpreter || script.contains('/') || Path::new(script).extension().is_some())
+        {
+            args.truncate(2);
+        }
     }
-    let (Some((from, a)), Some((to, b))) = (invocation(previous), invocation(next)) else {
-        return false;
-    };
-    if from != to {
-        return false;
+    CommandKey {
+        root,
+        dirs: dirs.into_iter().map(str::to_owned).collect(),
+        args: args.into_iter().map(str::to_owned).collect(),
     }
-    if a == b {
-        return true;
-    }
-    // Don't mistake an option or subcommand (python -c, cargo test) for a script.
-    let [program, script, ..] = a.as_slice() else {
-        return false;
-    };
-    let interpreter = matches!(
-        program.rsplit('/').next(),
-        Some("python" | "python3" | "node" | "ruby" | "perl" | "sh" | "bash" | "zsh")
-    );
-    b.starts_with(&a[..2])
-        && !script.starts_with('-')
-        && (interpreter || script.contains('/') || Path::new(script).extension().is_some())
 }
 
 fn assignment(token: &str) -> Option<&str> {

@@ -84,9 +84,17 @@ impl Parser {
                     .as_u64()
                     .unwrap_or_default()
                     .saturating_add(usage["reasoning"].as_u64().unwrap_or_default());
+                let charge = crate::stats::Charge {
+                    usd: part["cost"].as_f64().filter(|n| *n >= 0.),
+                    input: usage["input"].as_u64().map(|n| {
+                        n.saturating_add(usage["cache"]["read"].as_u64().unwrap_or_default())
+                            .saturating_add(usage["cache"]["write"].as_u64().unwrap_or_default())
+                    }),
+                    output: usage["output"].as_u64().map(|_| tokens),
+                };
                 let reason = part["reason"].as_str()?;
                 if reason == "tool-calls" {
-                    return Some(LogEvent::Usage { at, tokens });
+                    return Some(LogEvent::Usage { at, tokens, charge });
                 }
                 self.active = false;
                 let status = if reason == "stop" {
@@ -99,6 +107,7 @@ impl Parser {
                     id,
                     status,
                     tokens,
+                    charge,
                     ..Report::default()
                 })
             }

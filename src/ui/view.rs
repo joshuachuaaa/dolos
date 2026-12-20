@@ -4,11 +4,13 @@ use crossterm::event::{KeyCode::*, KeyEvent, KeyModifiers};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Overview {
     Files,
+    Stats,
 }
 
 pub struct ViewState {
     pub overview: Option<Overview>,
     pub offset: usize,
+    pub rates: crate::stats::Rates,
     pub selected: usize,
     pub expected: Expectations,
     // None is the board. MAX follows the tail as new history arrives.
@@ -21,6 +23,7 @@ impl Default for ViewState {
             // Follow the first visible job until the user moves the selection.
             overview: None,
             offset: 0,
+            rates: Default::default(),
             selected: usize::MAX,
             expected: Expectations::default(),
             detail: None,
@@ -84,8 +87,13 @@ impl ViewState {
         {
             return true;
         }
-        if self.detail.is_none() && key.code == Char('f') {
-            self.overview = (self.overview != Some(Overview::Files)).then_some(Overview::Files);
+        if self.detail.is_none() && matches!(key.code, Char('f' | 's')) {
+            let page = if key.code == Char('f') {
+                Overview::Files
+            } else {
+                Overview::Stats
+            };
+            self.overview = (self.overview != Some(page)).then_some(page);
             self.offset = 0;
             return false;
         }

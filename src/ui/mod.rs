@@ -9,8 +9,8 @@ mod view;
 use crate::job::{HistoryEntry, JobState, JobStatus};
 use crate::log::{ChecklistItem, ChecklistStatus, StepOutcome};
 use crate::model::Expectations;
+pub(crate) use command::{CommandKey, command_key, read_arguments};
 pub use command::{folder_name, shorten_command, shorten_path, words};
-pub(crate) use command::{read_arguments, same_command};
 pub(crate) use detail::HistoryIndex;
 pub use detail::{build_detail_lines, detail_max_scroll};
 use format::*;
@@ -35,7 +35,7 @@ pub fn draw(frame: &mut Frame, jobs: &[JobState], view: &ViewState, now: SystemT
     }
     let [body, bar] = Layout::vertical([Min(1), Length(1)]).areas(area);
     let (keys, right) = if let Some(page) = view.overview {
-        let pos = page.draw(frame, body, jobs, view.offset);
+        let pos = page.draw(frame, body, jobs, view);
         (
             " ↑↓ / jk: scroll  PgUp/PgDn: page  Home/End  Esc: back  q: quit",
             pos,
@@ -52,9 +52,9 @@ pub fn draw(frame: &mut Frame, jobs: &[JobState], view: &ViewState, now: SystemT
         finished::draw(frame, &board, jobs, &view.expected, now);
         let noun = if jobs.len() == 1 { "job" } else { "jobs" };
         let keys = if board.list.height > 0 {
-            " ↑↓←→ / hjkl: grid and Finished  Enter: detail  f: files  q: quit"
+            " ↑↓←→ / hjkl: grid and Finished  Enter: detail  f: files  s: stats  q: quit"
         } else {
-            " ↑↓←→ / hjkl: move  Enter: detail  f: files  q: quit"
+            " ↑↓←→ / hjkl: move  Enter: detail  f: files  s: stats  q: quit"
         };
         (keys, format!("{} {noun} ", jobs.len()))
     };

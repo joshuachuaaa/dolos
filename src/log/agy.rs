@@ -25,6 +25,7 @@ pub(super) fn parse(v: &Value, cwd: Option<&str>) -> Option<LogEvent> {
             status: text(data, "status").unwrap_or_else(|| "UNKNOWN".into()),
             response: text(data, "response").unwrap_or_default(),
             duration: duration(),
+            charge: crate::stats::Charge::reported(data),
             tokens: tokens(data).unwrap_or_default(),
             denied: array(&data["denied_actions"])
                 .filter_map(|a| text(a, "action"))

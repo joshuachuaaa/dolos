@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::{same_command, shorten_command, shorten_path};
+use crate::ui::{command_key, shorten_command, shorten_path};
 
 #[derive(Clone)]
 pub struct Active {
@@ -76,10 +76,8 @@ impl JobState {
         };
         self.trace
             .record(index, &tool, &target, paths, &step.outcome);
-        let mut original = (tool == "run_command"
-            && !target.is_empty()
-            && (step.outcome != StepOutcome::ExitCode(0) || self.last_failed.is_some()))
-        .then(|| (self.cwd.clone(), target.clone()));
+        let mut original = (tool == "run_command" && !target.is_empty())
+            .then(|| (self.cwd.clone(), target.clone()));
         let cwd = self.cwd.as_deref();
         let tool = clean(&tool);
         target = clean(&target);
@@ -150,6 +148,18 @@ impl JobState {
         }
         if let (StepOutcome::ExitCode(exit_code), Some(original)) = (&record.outcome, original) {
             let exit_code = *exit_code;
+            let commands = &mut self.run.failed_commands;
+            self.performance.current.commands += 1;
+            if exit_code == 0 && commands.is_empty() {
+                return;
+            }
+            let original = command_key(original.0, &original.1);
+            if commands.remove(&original) {
+                self.performance.current.retries += 1;
+            }
+            if exit_code != 0 {
+                commands.insert(original.clone());
+            }
             let command = words(&record.target);
             if exit_code != 0 {
                 self.last_failed = Some(FailedCommand {
@@ -158,9 +168,11 @@ impl JobState {
                     original,
                     failed_at: now,
                 });
-            } else if self.last_failed.as_ref().is_some_and(|f| {
-                f.original.0 == original.0 && same_command(&f.original.1, &original.1)
-            }) {
+            } else if self
+                .last_failed
+                .as_ref()
+                .is_some_and(|f| f.original == original)
+            {
                 self.last_failed = None;
             }
         }

@@ -33,6 +33,7 @@ impl Parser {
                 LogEvent::Result(Report {
                     status,
                     response,
+                    charge: crate::stats::Charge::reported(v),
                     tokens: tokens(v).unwrap_or_default(),
                     ..Report::default()
                 })

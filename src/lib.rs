@@ -5,6 +5,7 @@ pub mod live;
 pub mod log;
 pub mod model;
 mod session;
+pub mod stats;
 mod tail;
 pub mod ui;
 pub mod watch;

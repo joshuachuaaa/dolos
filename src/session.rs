@@ -91,6 +91,7 @@ pub(crate) struct Session {
 #[derive(Default)]
 pub(crate) struct Turn {
     explicit: bool,
+    pub model: Option<Model>,
     pub start: Option<SystemTime>,
     pub last: Option<SystemTime>,
     pub items: Vec<Item>,
@@ -171,6 +172,11 @@ impl Session {
             }
             Some("thread_settings_applied") => self.settings = payload["thread_settings"].clone(),
             _ => {}
+        }
+        if started || event["type"] == "turn_context" || message == Some("thread_settings_applied")
+        {
+            let model = self.model();
+            self.turns.last_mut().unwrap().model = model;
         }
     }
 

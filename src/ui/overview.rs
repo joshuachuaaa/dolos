@@ -34,6 +34,7 @@ pub(super) fn alert(job: &JobState) -> Option<(String, Color)> {
 impl Overview {
     pub(super) fn len(self, jobs: &[JobState]) -> usize {
         match self {
+            Self::Stats => crate::stats::by_model(jobs).len(),
             Self::Files => jobs.iter().map(|j| j.files.len()).sum(),
         }
     }
@@ -43,13 +44,17 @@ impl Overview {
         frame: &mut Frame,
         area: Rect,
         jobs: &[JobState],
-        offset: usize,
+        view: &ViewState,
     ) -> String {
         let width = area.width.saturating_sub(2) as usize;
         let capacity = area.height.saturating_sub(3) as usize;
         let n = self.len(jobs);
-        let first = offset.min(n.saturating_sub(capacity));
+        let first = view.offset.min(n.saturating_sub(capacity));
         let (title, lines) = match self {
+            Self::Stats => (
+                " Performance · ~ estimated · * partial · — unavailable ",
+                stats(jobs, &view.rates, width, first, capacity),
+            ),
             Self::Files => (
                 " Files · latest run per job ",
                 files(jobs, width, first, capacity),
@@ -111,6 +116,66 @@ fn files(jobs: &[JobState], width: usize, first: usize, capacity: usize) -> Vec<
             column(mode, 5).fg(if file.access.write { Yellow } else { Cyan }),
             path.fg(color),
         ]));
+    }
+    lines
+}
+
+fn stats(
+    jobs: &[JobState],
+    rates: &crate::stats::Rates,
+    width: usize,
+    first: usize,
+    capacity: usize,
+) -> Vec<Line<'static>> {
+    let groups = crate::stats::by_model(jobs);
+    if groups.is_empty() {
+        return vec![" No runs recorded yet.".dark_gray().into()];
+    }
+    // Reserve numeric columns before shortening model names.
+    let wide = width >= 91;
+    let compact = width < 65;
+    let name = width
+        .saturating_sub(if compact {
+            29
+        } else if wide {
+            67
+        } else {
+            52
+        })
+        .clamp(8, 70);
+    let fields = |label: &str, counts: &str, time: &str, retries: &str, cost: &str| {
+        let mut line = format!(" {} {counts:>13}", pad(label, name));
+        if !compact {
+            line.push_str(&format!(" {time:>9} {retries:>9}"));
+        }
+        line.push_str(&format!(" {cost:>12}"));
+        line
+    };
+    let mut header = fields(
+        "Worker / model",
+        "Runs OK Stop",
+        "Mean OK",
+        "Retry %",
+        "USD",
+    );
+    if wide {
+        header.push_str("   Retry / Cmd");
+    }
+    let mut lines = vec![header.gray().bold().into()];
+    for ((worker, model), m) in groups.into_iter().skip(first).take(capacity) {
+        let counts = format!("{:>4} {:>3} {:>4}", m.runs, m.completed, m.stopped);
+        let time = m.mean().map(duration).unwrap_or_else(|| "—".into());
+        let retry = if m.commands == 0 {
+            "—".into()
+        } else {
+            format!("{:.1}%", 100. * m.retries as f64 / m.commands as f64)
+        };
+        let label = format!("{worker} / {model}");
+        let mut text = fields(&label, &counts, &time, &retry, &m.cost(&model, rates));
+        if wide {
+            text.push_str(&format!("   {:>5} / {}", m.retries, m.commands));
+        }
+        lines.push(text.fg(if m.stopped > 0 { Yellow } else { White }).into());
     }
     lines
 }

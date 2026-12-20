@@ -73,6 +73,7 @@ pub enum LogEvent {
         cwd: Option<String>,
     },
     Usage {
+        charge: crate::stats::Charge,
         at: Option<SystemTime>,
         tokens: u64,
     },
@@ -82,6 +83,7 @@ pub enum LogEvent {
 
 #[derive(Clone, Default)]
 pub struct Report {
+    pub charge: crate::stats::Charge,
     pub at: Option<SystemTime>,
     pub id: Option<String>,
     pub status: String,

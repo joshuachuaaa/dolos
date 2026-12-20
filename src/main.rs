@@ -25,6 +25,8 @@ const USAGE: &str = "Usage:
 
 Options:
   --snapshot                       Print one grid frame and exit
+  --snapshot-stats                 Compare outcomes, duration, retries and cost
+  --rates <file>                   Optional model rates in USD per million tokens
   --snapshot-files                 Compare file access across jobs
   --snapshot-detail <job>          Print one job's history and exit
   --size WxH                       Snapshot dimensions (default 160x45)
@@ -40,6 +42,7 @@ struct Args {
     expected: Expectations,
     detail: Option<String>,
     overview: Option<ui::Overview>,
+    rates: dolos::stats::Rates,
     size: (u16, u16),
 }
 
@@ -85,6 +88,7 @@ fn parse_args() -> Result<Command, String> {
         expected: Expectations::default(),
         detail: None,
         overview: None,
+        rates: Default::default(),
         size: (160, 45),
     };
     while let Some(arg) = args.next() {
@@ -94,9 +98,21 @@ fn parse_args() -> Result<Command, String> {
                 std::process::exit(0);
             }
             "--snapshot" => opts.snapshot = true,
-            "--snapshot-files" => {
+            "--snapshot-files" | "--snapshot-stats" => {
+                if opts.overview.is_some() {
+                    return Err("choose one snapshot view".into());
+                }
                 opts.snapshot = true;
-                opts.overview = Some(ui::Overview::Files);
+                opts.overview = Some(if arg == "--snapshot-files" {
+                    ui::Overview::Files
+                } else {
+                    ui::Overview::Stats
+                });
+            }
+            "--rates" => {
+                let path = args.next().ok_or("--rates needs a JSON file")?;
+                opts.rates = dolos::stats::Rates::read(Path::new(&path))
+                    .map_err(|e| format!("cannot load rates: {e}"))?;
             }
             "--ansi" => opts.ansi = true,
             "--expect-effort" => {
@@ -155,6 +171,7 @@ fn run(args: Args) -> io::Result<()> {
     let mut view = ViewState {
         expected: args.expected,
         overview: args.overview,
+        rates: args.rates,
         ..ViewState::default()
     };
     let clock = Instant::now();
