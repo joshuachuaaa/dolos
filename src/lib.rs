@@ -1,4 +1,5 @@
 pub mod background;
+pub mod files;
 pub mod job;
 pub mod log;
 pub mod model;

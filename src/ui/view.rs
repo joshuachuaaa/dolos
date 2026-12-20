@@ -1,7 +1,14 @@
 use super::*;
 use crossterm::event::{KeyCode::*, KeyEvent, KeyModifiers};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overview {
+    Files,
+}
+
 pub struct ViewState {
+    pub overview: Option<Overview>,
+    pub offset: usize,
     pub selected: usize,
     pub expected: Expectations,
     // None is the board. MAX follows the tail as new history arrives.
@@ -12,6 +19,8 @@ impl Default for ViewState {
     fn default() -> Self {
         Self {
             // Follow the first visible job until the user moves the selection.
+            overview: None,
+            offset: 0,
             selected: usize::MAX,
             expected: Expectations::default(),
             detail: None,
@@ -74,6 +83,30 @@ impl ViewState {
             || key.code == Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)
         {
             return true;
+        }
+        if self.detail.is_none() && key.code == Char('f') {
+            self.overview = (self.overview != Some(Overview::Files)).then_some(Overview::Files);
+            self.offset = 0;
+            return false;
+        }
+        if let Some(page) = self.overview {
+            let size = area.height.saturating_sub(4).max(1) as usize;
+            let max = page.len(jobs).saturating_sub(size);
+            let offset = self.offset.min(max);
+            self.offset = match key.code {
+                Esc => {
+                    self.overview = None;
+                    0
+                }
+                Up | Char('k') => offset.saturating_sub(1),
+                Down | Char('j') => (offset + 1).min(max),
+                PageUp => offset.saturating_sub(size),
+                PageDown => (offset + size).min(max),
+                Home => 0,
+                End => max,
+                _ => offset,
+            };
+            return false;
         }
         if self.detail.is_some() && key.code == Esc {
             self.detail = None;

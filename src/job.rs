@@ -86,6 +86,8 @@ pub struct JobState {
     pub unavailable: Option<String>,
     pub warning: Option<String>,
     pub changed_files: Option<usize>,
+    pub files: Vec<crate::files::FileRow>,
+    pub(crate) trace: crate::files::Trace,
     pub history: Vec<HistoryEntry>,
     pub(crate) layout: std::cell::RefCell<crate::ui::HistoryIndex>,
     run: Run,
@@ -156,6 +158,8 @@ impl JobState {
                     Worker::OpenCode => Model::opencode(raw),
                     _ => Model::agy(raw),
                 });
+                self.trace = Default::default();
+                self.files.clear();
                 self.checklist.clear();
                 self.latest_status = None;
                 self.last_failed = None;
@@ -262,6 +266,7 @@ impl JobState {
     }
 
     fn interrupt(&mut self) {
+        self.trace.interrupt();
         for &i in self.run.steps.values() {
             if let HistoryEntry::Step(step) = &mut self.history[i] {
                 if step.outcome == StepOutcome::Running {

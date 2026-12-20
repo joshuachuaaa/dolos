@@ -106,6 +106,7 @@ pub enum Action {
     Message(String, Option<u64>),
     FinalAnswer(String),
     Tool(String, String),
+    Changes(Vec<(String, String)>),
     Plan(Vec<ChecklistItem>),
     Task(String, Option<(u64, bool)>),
     Other,

@@ -322,6 +322,7 @@ impl Watcher {
                 .filter(|_| !job.ended() && self.readers[&job.log_path].replay.is_none())
                 .and_then(|cwd| self.bg.files(cwd));
         }
+        crate::files::refresh(&mut self.jobs);
         self.bg.finish_poll();
         Ok(())
     }

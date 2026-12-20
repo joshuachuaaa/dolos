@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::{shorten_path, words};
+use crate::ui::words;
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -38,13 +38,13 @@ impl Parser {
                 })
             }
             "item.started" | "item.updated" | "item.completed" => {
-                LogEvent::Step(self.item(&v["item"], kind == "item.completed", cwd)?)
+                LogEvent::Step(self.item(&v["item"], kind == "item.completed")?)
             }
             _ => return None,
         })
     }
 
-    fn item(&mut self, v: &Value, done: bool, cwd: Option<&str>) -> Option<Step> {
+    fn item(&mut self, v: &Value, done: bool) -> Option<Step> {
         let kind = v["type"].as_str()?;
         let id = v.get("id")?;
         let index = self.steps.remove(id).unwrap_or_else(|| {
@@ -94,12 +94,16 @@ impl Parser {
             "file_change" => {
                 let changes = array(&v["changes"])
                     .filter_map(|c| {
-                        let path = shorten_path(c["path"].as_str()?, cwd);
-                        let kind = c["kind"].as_str().unwrap_or("change");
-                        Some(format!("{kind} {path}"))
+                        Some((
+                            text(c, "kind").unwrap_or_else(|| "change".into()),
+                            text(c, "path")?,
+                        ))
                     })
                     .collect::<Vec<_>>();
-                Action::Tool(kind.into(), changes.join(", "))
+                Action::Changes(changes)
+            }
+            "read_file" | "file_read" => {
+                Action::Tool("read_file".into(), text(v, "path").unwrap_or_default())
             }
             "reasoning" => Action::Tool("thinking".into(), String::new()),
             _ => Action::Tool(kind.into(), String::new()),

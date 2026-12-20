@@ -208,3 +208,31 @@ pub fn shorten_command(cmd: &str, cwd: Option<&str>) -> String {
         statements.join("; ")
     }
 }
+
+// Recognize literal operands of a few common Codex reads. Never execute the
+// command or try to expand variables, redirection, pipelines or shell globs.
+pub(crate) fn read_arguments(command: &str) -> Vec<String> {
+    if command.contains([
+        '|', ';', '&', '\n', '<', '>', '$', '`', '*', '?', '\\', '[', '{',
+    ]) {
+        return vec![];
+    }
+    let args = split(command.trim(), Separator::Space);
+    let Some((program, tail)) = args.split_first() else {
+        return vec![];
+    };
+    let paths = match (program.rsplit('/').next(), tail) {
+        (Some("cat"), args) => args,
+        (Some("head" | "tail"), ["-n", n, rest @ ..]) if n.parse::<usize>().is_ok() => rest,
+        (Some("head" | "tail"), args) => args,
+        (Some("sed"), ["-n", expr, rest @ ..]) if expr.trim_matches(['\'', '"']).ends_with('p') => {
+            rest
+        }
+        _ => return vec![],
+    };
+    paths
+        .iter()
+        .filter(|s| !s.starts_with(['-', '~']))
+        .map(|s| s.trim_matches(['\'', '"']).to_owned())
+        .collect()
+}

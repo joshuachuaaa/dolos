@@ -41,7 +41,20 @@ impl JobState {
 
     pub(super) fn tool(&mut self, step: Step, now: Option<SystemTime>, elapsed: Option<Duration>) {
         let index = step.index;
+        let mut paths = Vec::new();
         let (tool, mut target) = match step.action {
+            Action::Changes(changes) => {
+                let targets = changes
+                    .into_iter()
+                    .map(|(kind, path)| {
+                        let label = format!("{kind} {}", shorten_path(&path, self.cwd.as_deref()));
+                        paths.push(path);
+                        label
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ("file_change".into(), targets)
+            }
             Action::Tool(name, target) => (name, target),
             Action::Plan(steps) => {
                 let done = steps
@@ -60,6 +73,8 @@ impl JobState {
             }
             _ => return,
         };
+        self.trace
+            .record(index, &tool, &target, paths, &step.outcome);
         let mut original = (tool == "run_command"
             && !target.is_empty()
             && (step.outcome != StepOutcome::ExitCode(0) || self.last_failed.is_some()))

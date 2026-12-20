@@ -112,7 +112,7 @@ fn ask(
         let reader = scope.spawn(move || {
             writeln!(input, "{question}")?;
             drop(input);
-            capture(writer, BufReader::new(output))
+            capture(writer, BufReader::new(output), dir)
         });
         let result = wait_for(&mut child, reader, cancelled);
         if result.is_err() {
@@ -162,7 +162,7 @@ fn wait_for(
     }
 }
 
-fn capture(log: &mut File, mut reader: impl BufRead) -> io::Result<(String, Value)> {
+fn capture(log: &mut File, mut reader: impl BufRead, dir: &Path) -> io::Result<(String, Value)> {
     const MAX: u64 = 16 * 1024 * 1024;
     let mut answer = String::new();
     let mut finish = None;
@@ -197,13 +197,21 @@ fn capture(log: &mut File, mut reader: impl BufRead) -> io::Result<(String, Valu
                 // Whitelist the identifying arguments. Both output and metadata
                 // can contain complete copies of the files OpenCode read.
                 let input = &state["input"];
+                // Map absolute snapshot operands back to the user's source folder.
+                let path = input["path"]
+                    .as_str()
+                    .or_else(|| input["filePath"].as_str())
+                    .map(|s| {
+                        let path = Path::new(s);
+                        path.strip_prefix(dir).unwrap_or(path)
+                    });
                 record["part"] = json!({
                     "id": part["id"],
                     "tool": name,
                     "state": {
                         "status": state["status"],
                         "time": state["time"],
-                        "input": {"path":input["path"], "pattern":input["pattern"]}
+                        "input": {"path":path, "pattern":input["pattern"]}
                     }
                 });
             }

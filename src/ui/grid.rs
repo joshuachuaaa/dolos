@@ -62,7 +62,12 @@ pub(super) fn draw(
                     width.saturating_sub(state.len() + 3).min(width / 2),
                 );
                 let action = job.current_action(now);
-                let text = job.warning.as_deref().unwrap_or(&action.text);
+                let alert = super::overview::alert(job);
+                let text = job
+                    .warning
+                    .as_deref()
+                    .or_else(|| alert.as_ref().map(|a| a.0.as_str()))
+                    .unwrap_or(&action.text);
                 let line = truncate(&format!(" {name} {state} {text}"), width);
                 if i == board.cursor {
                     Line::from(line.black().on_cyan())
@@ -198,6 +203,9 @@ fn panel(
     let mut lines = vec![stats(job, now, w, expected), action];
     if let Some(warning) = &job.warning {
         lines.push(truncate(warning, w).yellow().into());
+    }
+    if let Some((label, color)) = super::overview::alert(job) {
+        lines.push(truncate(&label, w).fg(color).bold().into());
     }
     // OpenCode run emits tool_use after the result, often between two polls.
     if job.worker() == crate::log::Worker::OpenCode {

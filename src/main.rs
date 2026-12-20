@@ -21,6 +21,7 @@ const USAGE: &str = "Usage:
 
 Options:
   --snapshot                       Print one grid frame and exit
+  --snapshot-files                 Compare file access across jobs
   --snapshot-detail <job>          Print one job's history and exit
   --size WxH                       Snapshot dimensions (default 160x45)
   --ansi                           Include terminal colours in snapshots
@@ -34,6 +35,7 @@ struct Args {
     ansi: bool,
     expected: Expectations,
     detail: Option<String>,
+    overview: Option<ui::Overview>,
     size: (u16, u16),
 }
 
@@ -66,6 +68,7 @@ fn parse_args() -> Result<Command, String> {
         ansi: false,
         expected: Expectations::default(),
         detail: None,
+        overview: None,
         size: (160, 45),
     };
     while let Some(arg) = args.next() {
@@ -75,6 +78,10 @@ fn parse_args() -> Result<Command, String> {
                 std::process::exit(0);
             }
             "--snapshot" => opts.snapshot = true,
+            "--snapshot-files" => {
+                opts.snapshot = true;
+                opts.overview = Some(ui::Overview::Files);
+            }
             "--ansi" => opts.ansi = true,
             "--expect-effort" => {
                 let level = args.next().filter(|s| !s.is_empty() && !s.starts_with('-'));
@@ -116,6 +123,9 @@ fn parse_args() -> Result<Command, String> {
             path => opts.targets.push(path.into()),
         }
     }
+    if opts.detail.is_some() && opts.overview.is_some() {
+        return Err("choose one snapshot view".into());
+    }
     if opts.ansi && !opts.snapshot {
         return Err("--ansi requires --snapshot or --snapshot-detail".into());
     }
@@ -129,6 +139,7 @@ fn run(args: Args) -> io::Result<()> {
     let mut watcher = Watcher::new(args.targets, args.snapshot);
     let mut view = ViewState {
         expected: args.expected,
+        overview: args.overview,
         ..ViewState::default()
     };
     let clock = Instant::now();
