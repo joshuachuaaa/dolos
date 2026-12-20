@@ -98,6 +98,10 @@ impl JobState {
             *self.run.steps.entry(index).or_insert(self.history.len())
         };
         if let Some(HistoryEntry::Step(old)) = self.history.get_mut(i) {
+            // Repeated agy updates for a completed step are not new attempts.
+            if matches!(old.outcome, StepOutcome::ExitCode(_)) {
+                original = None;
+            }
             // Completions can carry just an exit code.
             if !target.is_empty() {
                 old.target = target;

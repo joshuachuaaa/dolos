@@ -36,17 +36,22 @@ impl Charge {
     }
 
     // agy and Codex log cumulative usage when a conversation resumes.
-    pub(crate) fn delta(self, previous: Self) -> Self {
+    pub(crate) fn delta(self, previous: &mut Self) -> Self {
+        // An omitted counter on a failed turn does not reset the baseline.
+        let prior = *previous;
+        previous.usd = self.usd.or(prior.usd);
+        previous.input = self.input.or(prior.input);
+        previous.output = self.output.or(prior.output);
         let diff = |n: Option<u64>, prior: Option<u64>| {
             n.map(|n| n.checked_sub(prior.unwrap_or_default()).unwrap_or(n))
         };
         Self {
             usd: self.usd.map(|usd| {
-                let last = previous.usd.unwrap_or_default();
+                let last = prior.usd.unwrap_or_default();
                 if usd >= last { usd - last } else { usd }
             }),
-            input: diff(self.input, previous.input),
-            output: diff(self.output, previous.output),
+            input: diff(self.input, prior.input),
+            output: diff(self.output, prior.output),
         }
     }
 }

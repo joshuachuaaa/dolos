@@ -356,9 +356,7 @@ impl JobState {
         let charge = if opencode {
             report.charge
         } else {
-            let delta = report.charge.delta(totals.charge);
-            totals.charge = report.charge;
-            delta
+            report.charge.delta(&mut totals.charge)
         };
         let elapsed = report
             .duration

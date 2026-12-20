@@ -119,3 +119,23 @@ fn codex_resumes_use_each_turn_model_and_token_delta() {
     );
     assert_eq!(text.matches("~$0.0002").count(), 2, "{text}");
 }
+
+#[test]
+fn duplicate_steps_and_missing_usage_on_resume_do_not_inflate_totals() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("check.agy.jsonl"), r#"{"event":"init","conversation_id":"job","init":{"model":"m"}}
+{"event":"step_update","step_update":{"step_index":1,"step_type":"tool","tool_name":"run_command","state":"DONE","tool_info":{"parameters":{"CommandLine":"cargo test"},"output":"Command exited with code 101."}}}
+{"event":"step_update","step_update":{"step_index":1,"step_type":"tool","tool_name":"run_command","state":"DONE","tool_info":{"parameters":{"CommandLine":"cargo test"},"output":"Command exited with code 101."}}}
+{"event":"result","result":{"status":"FAILED","cost_usd":0.3}}
+{"event":"init","conversation_id":"job","init":{"model":"m"}}
+{"event":"result","result":{"status":"FAILED"}}
+{"event":"init","conversation_id":"job","init":{"model":"m"}}
+{"event":"result","result":{"status":"SUCCESS","cost_usd":0.8}}
+"#).unwrap();
+    let mut watcher = Watcher::new(vec![dir.path().into()], true);
+    watcher.poll(SystemTime::now(), &mut 0).unwrap();
+    let rows = by_model(&watcher.jobs);
+    let stats = &rows[&("agy", "m".into())];
+    assert_eq!((stats.commands, stats.retries), (1, 0));
+    assert_eq!(stats.cost("m", &Rates::default()), "$0.8000*");
+}

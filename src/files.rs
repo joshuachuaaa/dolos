@@ -164,10 +164,11 @@ pub(crate) fn refresh(jobs: &mut [JobState]) {
     let mut roots = HashMap::new();
     let mut repositories = HashMap::new();
     for job in jobs.iter() {
+        // A relative cwd belongs to the worker, whose launch directory is unknown.
         if let Some(cwd) = job
             .cwd
             .as_deref()
-            .filter(|s| !s.is_empty() && job.trace.entries().next().is_some())
+            .filter(|s| Path::new(s).is_absolute() && job.trace.entries().next().is_some())
         {
             roots.entry(cwd.to_owned()).or_insert_with(|| {
                 let cwd = Path::new(cwd);

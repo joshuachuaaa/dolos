@@ -137,3 +137,21 @@ fn readers_do_not_trigger_writes_and_failed_tools_drop_pending_claims() {
     w.poll(SystemTime::now(), &mut 0).unwrap();
     assert_eq!(w.jobs[0].files[0].overlap, Overlap::Single);
 }
+
+#[test]
+fn a_relative_working_directory_cannot_link_unrelated_jobs_to_the_viewers_repo() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a", "b"] {
+        let path = dir.path().join(format!("{name}.opencode.jsonl"));
+        append(&path, json!({"type":"step_start","cwd":"."}));
+        append(
+            &path,
+            json!({"type":"tool_use","part":{"id":"edit","tool":"write","state":{"status":"completed","input":{"path":"src/lib.rs"}}}}),
+        );
+    }
+    let mut watcher = Watcher::new(vec![dir.path().into()], true);
+    watcher.poll(SystemTime::now(), &mut 0).unwrap();
+    for job in watcher.jobs {
+        assert_eq!(job.files[0].overlap, Overlap::Single);
+    }
+}
