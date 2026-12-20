@@ -43,4 +43,6 @@ agy -p "Your working directory is $dir, a git worktree on branch $branch. Work o
 ${note}Keep a checklist of your steps: post it as a Markdown task list (- [ ] step / - [x] step) in a message when you start, and post the updated list whenever a step finishes or the plan changes. Your final message is your report, as the task describes it." \
   --model "$model" --mode auto --settings "{\"permissions\":{\"allow\":[\"read_file($dir/.git)\"]}}" \
   --output-format stream-json > "$PIPELINE_LOGS/$job.agy.jsonl" 2> "$PIPELINE_LOGS/$job.agy.err"
-echo "agy $job exit $?"
+status=$?
+echo "agy $job exit $status"
+exit "$status"
