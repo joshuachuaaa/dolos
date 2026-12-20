@@ -1,6 +1,7 @@
 use super::*;
-use crate::ui::{same_command, shorten_command, shorten_path};
+use crate::ui::{command_key, shorten_command, shorten_path};
 
+#[derive(Clone)]
 pub struct Active {
     pub step_index: u64,
     pub command: String,
@@ -41,7 +42,20 @@ impl JobState {
 
     pub(super) fn tool(&mut self, step: Step, now: Option<SystemTime>, elapsed: Option<Duration>) {
         let index = step.index;
+        let mut paths = Vec::new();
         let (tool, mut target) = match step.action {
+            Action::Changes(changes) => {
+                let targets = changes
+                    .into_iter()
+                    .map(|(kind, path)| {
+                        let label = format!("{kind} {}", shorten_path(&path, self.cwd.as_deref()));
+                        paths.push(path);
+                        label
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ("file_change".into(), targets)
+            }
             Action::Tool(name, target) => (name, target),
             Action::Plan(steps) => {
                 let done = steps
@@ -60,16 +74,16 @@ impl JobState {
             }
             _ => return,
         };
-        let mut original = (tool == "run_command"
-            && !target.is_empty()
-            && (step.outcome != StepOutcome::ExitCode(0) || self.last_failed.is_some()))
-        .then(|| (self.cwd.clone(), target.clone()));
+        self.trace
+            .record(index, &tool, &target, paths, &step.outcome);
+        let mut original = (tool == "run_command" && !target.is_empty())
+            .then(|| (self.cwd.clone(), target.clone()));
         let cwd = self.cwd.as_deref();
         let tool = clean(&tool);
         target = clean(&target);
         target = match tool.as_str() {
             "run_command" => shorten_command(&target, cwd),
-            "read_file" | "write_file" | "edit_file" => shorten_path(&target, cwd),
+            "read_file" | "write_file" | "edit_file" | "list" => shorten_path(&target, cwd),
             _ => target,
         };
         let mut outcome = step.outcome;
@@ -84,6 +98,10 @@ impl JobState {
             *self.run.steps.entry(index).or_insert(self.history.len())
         };
         if let Some(HistoryEntry::Step(old)) = self.history.get_mut(i) {
+            // Repeated agy updates for a completed step are not new attempts.
+            if matches!(old.outcome, StepOutcome::ExitCode(_)) {
+                original = None;
+            }
             // Completions can carry just an exit code.
             if !target.is_empty() {
                 old.target = target;
@@ -134,6 +152,18 @@ impl JobState {
         }
         if let (StepOutcome::ExitCode(exit_code), Some(original)) = (&record.outcome, original) {
             let exit_code = *exit_code;
+            let commands = &mut self.run.failed_commands;
+            self.performance.current.commands += 1;
+            if exit_code == 0 && commands.is_empty() {
+                return;
+            }
+            let original = command_key(original.0, &original.1);
+            if commands.remove(&original) {
+                self.performance.current.retries += 1;
+            }
+            if exit_code != 0 {
+                commands.insert(original.clone());
+            }
             let command = words(&record.target);
             if exit_code != 0 {
                 self.last_failed = Some(FailedCommand {
@@ -142,9 +172,11 @@ impl JobState {
                     original,
                     failed_at: now,
                 });
-            } else if self.last_failed.as_ref().is_some_and(|f| {
-                f.original.0 == original.0 && same_command(&f.original.1, &original.1)
-            }) {
+            } else if self
+                .last_failed
+                .as_ref()
+                .is_some_and(|f| f.original == original)
+            {
                 self.last_failed = None;
             }
         }
@@ -215,7 +247,7 @@ impl JobState {
 }
 
 impl ToolStep {
-    fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         let target = &self.target;
         match self.name.as_str() {
             "run_command" if target.is_empty() => "running command".into(),

@@ -1,0 +1,26 @@
+name: Dolos checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Check formatting
+        run: cargo +stable fmt --check
+      - name: Lint all targets
+        run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - name: Test with synthetic logs and local stubs
+        run: cargo +stable test --locked

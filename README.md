@@ -8,7 +8,8 @@
 
 # Dolos
 
-A terminal dashboard that watches your coding agents (agy and Codex) work.
+A terminal dashboard that watches agy, Codex and OpenCode jobs. Watching logs
+works offline. You can also ask OpenCode to trace code through a Git folder.
 
 ![Dolos showing two working agents and two jobs in Finished](assets/screenshot.png)
 
@@ -28,8 +29,9 @@ dolos --snapshot --ansi --size 144x29 examples/demo
 dolos --snapshot-detail csv-reader examples/demo
 ```
 
-Dolos scans for new logs and appended records, then waits half a second
-before the next poll. It drops deleted directory entries and marks missing
+A background thread scans for new logs and appended records, then waits half
+a second before the next poll. You can quit while the first scan is in
+progress. Dolos drops deleted directory entries and marks missing
 explicit files as unavailable. A replacement or detected rewrite starts a
 fresh history. Use regular files on local storage for logs and side files.
 
@@ -37,13 +39,129 @@ Snapshots print one plain text frame. Add `--ansi` to keep terminal colours.
 If two jobs share a name, pass the log path to `--snapshot-detail`. Snapshots
 allow up to two seconds of waiting for background replies in total.
 
+## Check for overlapping work
+
+Open `dolos examples/team` and press `f` to see files grouped by overlap.
+The demo uses synthetic logs from all three workers. These commands also
+work offline without an agent account.
+
+```sh
+dolos --snapshot-files examples/team
+dolos --snapshot-stats --rates examples/team/rates.json examples/team
+dolos --diagnose-preview examples/team/verify.agy.jsonl
+```
+
+The Files view shows reads (`R`), writes (`W`) and both (`R+W`) in each
+job's latest run. On the board, `[f]` marks possible conflicts.
+
+- **Writers** means multiple active jobs wrote or started writing the same
+  path. **Read/write** means a reader and a writer share a path.
+- **Merge risk** and **Linked R/W** flag overlaps at the same repository
+  path across linked Git worktrees. The working copies are separate.
+- **Shared read** and **Ended** rows stay visible without raising alerts.
+  A new run clears that job's previous file list.
+
+Use absolute worktree paths in the logs or `<job>.cwd` files so Dolos can
+match relative filenames across jobs. It tracks structured file operations
+and infers a few simple reads such as `cat src/lib.rs`. It cannot see every
+shell operation or prove that two accesses happened simultaneously.
+
+## Compare worker performance
+
+Press `s` or run `dolos --snapshot-stats <folder>` to group runs by worker
+and model. **Runs** includes ongoing work. **OK** counts successes and
+**Stop** includes failures and incomplete runs replaced by a new run.
+**Mean OK** averages successful runs with known durations. **Retry %** is
+the share of commands with a recorded exit code that repeated a failed
+command in the same run. Wider terminals show the raw counts too.
+
+Dolos uses reported USD costs when available. To estimate missing costs
+from token counts, pass `--rates <file>` to the board or a snapshot.
+Use the full model name without the worker prefix. For OpenCode, include
+the provider and variant from the run header even when the table shortens
+them. Prices are USD per million tokens. The demo uses fictional rates.
+
+```json
+{
+  "lumen-2-low": {"input": 1.0, "output": 3.0}
+}
+```
+
+Estimates use one input rate including cached tokens and one output rate
+including reasoning. `~` means estimated, `*` indicates a partial total
+and `—` means no value is available. No pricing service is contacted.
+
+## Explore a source folder with OpenCode
+
+Use `--explore` when you want a repository question answered with file and
+line references. The model receives the question and the results of the tools
+it calls. This may incur provider charges. Choose a folder whose contents
+you can share, including local edits.
+
+Install OpenCode v2 (tested with 2.6.4) and configure LithosAI in OpenCode.
+The default route is `lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max`.
+Check available models with `opencode models`. To choose another configured
+route, set `DOLOS_OPENCODE_MODEL`. Dolos uses OpenCode's existing credentials.
+
+From this repository, run the following in a terminal.
+
+```sh
+mkdir -p scratch
+dolos --explore src scratch/trace.opencode.jsonl "Where does a log line become a dashboard row? Cite files and lines."
+dolos --snapshot-detail trace scratch
+```
+
+The command prints the answer and creates a new, owner-only log. Give each
+run a fresh filename. To follow progress, open `dolos scratch` in another
+terminal. In the pipeline, use a path like `"$PIPELINE_LOGS/trace.opencode.jsonl"`
+to see it alongside the builders. Ordinary watching and snapshots never call
+OpenCode or a model.
+
+- OpenCode runs with a temporary agent profile that permits `glob`, `grep`
+  and `read` (files and directories). Shell commands, edits and subagents
+  are disabled. Each request has a 16-step limit and a five-minute timeout.
+- The tools see a temporary copy of Git-tracked UTF-8 text under the chosen
+  folder, including changes on disk. Dolos skips symlinks, hidden paths,
+  JSONL logs, OpenCode project settings, agent instruction files and several
+  common key and credential filenames. These filters cannot identify all
+  secrets. Files above 1 MiB are skipped. For more than 10,000 eligible
+  files or 64 MiB, choose a smaller folder.
+- Dolos removes the copy when the command exits normally or handles Ctrl-C.
+  The log includes tool targets, messages, timing, usage and errors. It omits
+  raw tool output and reasoning text. Responses can quote source. OpenCode
+  archives the session in its own storage.
+
+To preview the history offline with a synthetic stream, run
+`dolos --snapshot-detail walk tests/fixtures/opencode`.
+
+## Diagnose a failure
+
+Run `dolos --diagnose-preview <job-log>` to inspect the proposed prompt
+locally. It includes the latest run's stop reason, last unresolved command
+failure, up to four tool errors and up to sixteen observed file paths. Dolos
+omits raw tool output and withholds some common credential patterns. Check
+the preview and the source folder for sensitive data before sharing either.
+
+To send the prompt and allow read-only exploration through the configured
+model, run the following with your own source folder and failed job log.
+This uses the same limits as `--explore` and may incur provider charges.
+
+```sh
+dolos --diagnose src scratch/build.agy.jsonl scratch/diagnosis.opencode.jsonl
+```
+
+Dolos rebuilds the prompt from the log at invocation time. The model can
+suggest a cause, a fix and a way to verify it. Dolos never starts a diagnosis
+automatically.
+
 ## Keys
 
 | Screen | Keys |
 | --- | --- |
-| Board | Arrows or `h j k l` move between jobs. Press `↓` or `j` on the bottom grid row to enter Finished. Keep moving down to see older jobs. `Enter` opens the selected job's history. |
+| Board | Arrows or `h j k l` move between jobs. Press `↓` or `j` on the bottom grid row to enter Finished. Keep moving down to see older jobs. `Enter` opens the selected job's history. `f` opens Files and `s` opens Performance. |
+| Files and Performance | `↑ ↓` or `k j` scroll. `PgUp PgDn` move a page. `Home End` jump to the ends. Use `f` or `s` to switch or toggle views and `Esc` to return to the board. |
 | History | `↑ ↓` or `k j` scroll. `PgUp PgDn` move a page. `Home` jumps to the start, `End` follows new entries and `Esc` returns to the board. |
-| Both | `q` or `Ctrl-C` quits. |
+| Any | `q` or `Ctrl-C` quits. |
 
 ## Working panels and Finished
 
@@ -90,6 +208,14 @@ skips lines larger than 16 MiB.
   `init.model` and uses `init.cwd` when the side file is absent.
   Startup replay estimates event times from step durations, anchored to
   the log's modification time. Older stderr diagnostics are shown separately.
+- For **OpenCode** `run --format json`, use `<job>.opencode.jsonl`.
+  Dolos reads millisecond timestamps, groups tool steps into a single run
+  and adds output and reasoning tokens across steps. The panel shows the
+  last completed tool. History shows tool targets and durations. A
+  `step_finish` with reason `tool-calls` keeps the job active, `stop` ends
+  it successfully and an error marks it stopped. The explorer records the
+  requested model and folder. Raw streams may omit both and can contain
+  full tool output, so keep them private.
 - For **Codex** `exec --json`, use `<job>.codex.jsonl` and `<job>.codex.err`.
   Dolos matches the thread ID to a rollout under `~/.codex/sessions/`.
   On startup, Dolos matches completed items in order to recover their times.
@@ -120,12 +246,19 @@ To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/`, copy `
 `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then type `/fable-agy-pipeline` in Claude Code. The
 skill opens Dolos on the folder named by `PIPELINE_LOGS`. It expects a `fable-architect` subagent and the `agy` CLI.
 
+Both `launch-agy.sh` and `resume-agy.sh` return agy's exit status so the
+caller can detect a failed worker. Refresh both scripts if you installed
+the skill by copying it.
+
 ## Development
 
+GitHub Actions runs the following checks on pull requests and pushes to
+`main`. Tests use synthetic logs, temporary repositories and local stubs.
+
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
 cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
 ## Licence

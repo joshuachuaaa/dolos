@@ -1,0 +1,4 @@
+{"event":"init","conversation_id":"demo-parser","init":{"model":"lumen-2-high","cwd":"/example/books"}}
+{"event":"step_update","step_update":{"step_index":1,"step_type":"tool","tool_name":"read_file","state":"DONE","tool_info":{"parameters":{"Path":"docs/format.md"}}}}
+{"event":"step_update","step_update":{"step_index":2,"step_type":"tool","tool_name":"edit_file","state":"DONE","tool_info":{"parameters":{"TargetFile":"src/import.rs"}}}}
+{"event":"step_update","step_update":{"step_index":3,"step_type":"tool","tool_name":"run_command","state":"ACTIVE","tool_info":{"parameters":{"CommandLine":"cargo test import"}}}}

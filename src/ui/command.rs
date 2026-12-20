@@ -99,30 +99,34 @@ fn invocation(command: &str) -> Option<(Vec<&str>, Vec<&str>)> {
     }
 }
 
-pub(crate) fn same_command(previous: &str, next: &str) -> bool {
-    if previous == next {
-        return true;
+// Use the same command identity for the panel and the retry rate, even when
+// failures of several different commands are interleaved.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct CommandKey {
+    root: Option<String>,
+    dirs: Vec<String>,
+    args: Vec<String>,
+}
+
+pub(crate) fn command_key(root: Option<String>, command: &str) -> CommandKey {
+    let (dirs, mut args) = invocation(command).unwrap_or_else(|| (vec![], vec![command]));
+    if let [program, script, ..] = args.as_slice() {
+        let interpreter = matches!(
+            program.rsplit('/').next(),
+            Some("python" | "python3" | "node" | "ruby" | "perl" | "sh" | "bash" | "zsh")
+        );
+        // Don't mistake an option or subcommand (python -c, cargo test) for a script.
+        if !script.starts_with('-')
+            && (interpreter || script.contains('/') || Path::new(script).extension().is_some())
+        {
+            args.truncate(2);
+        }
     }
-    let (Some((from, a)), Some((to, b))) = (invocation(previous), invocation(next)) else {
-        return false;
-    };
-    if from != to {
-        return false;
+    CommandKey {
+        root,
+        dirs: dirs.into_iter().map(str::to_owned).collect(),
+        args: args.into_iter().map(str::to_owned).collect(),
     }
-    if a == b {
-        return true;
-    }
-    // Don't mistake an option or subcommand (python -c, cargo test) for a script.
-    let [program, script, ..] = a.as_slice() else {
-        return false;
-    };
-    let interpreter = matches!(
-        program.rsplit('/').next(),
-        Some("python" | "python3" | "node" | "ruby" | "perl" | "sh" | "bash" | "zsh")
-    );
-    b.starts_with(&a[..2])
-        && !script.starts_with('-')
-        && (interpreter || script.contains('/') || Path::new(script).extension().is_some())
 }
 
 fn assignment(token: &str) -> Option<&str> {
@@ -207,4 +211,32 @@ pub fn shorten_command(cmd: &str, cwd: Option<&str>) -> String {
     } else {
         statements.join("; ")
     }
+}
+
+// Recognize literal operands of a few common Codex reads. Never execute the
+// command or try to expand variables, redirection, pipelines or shell globs.
+pub(crate) fn read_arguments(command: &str) -> Vec<String> {
+    if command.contains([
+        '|', ';', '&', '\n', '<', '>', '$', '`', '*', '?', '\\', '[', '{',
+    ]) {
+        return vec![];
+    }
+    let args = split(command.trim(), Separator::Space);
+    let Some((program, tail)) = args.split_first() else {
+        return vec![];
+    };
+    let paths = match (program.rsplit('/').next(), tail) {
+        (Some("cat"), args) => args,
+        (Some("head" | "tail"), ["-n", n, rest @ ..]) if n.parse::<usize>().is_ok() => rest,
+        (Some("head" | "tail"), args) => args,
+        (Some("sed"), ["-n", expr, rest @ ..]) if expr.trim_matches(['\'', '"']).ends_with('p') => {
+            rest
+        }
+        _ => return vec![],
+    };
+    paths
+        .iter()
+        .filter(|s| !s.starts_with(['-', '~']))
+        .map(|s| s.trim_matches(['\'', '"']).to_owned())
+        .collect()
 }

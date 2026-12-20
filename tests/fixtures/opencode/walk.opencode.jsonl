@@ -1,0 +1,14 @@
+{"type":"step_start","model":"lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max","timestamp":1797681600000,"sessionID":"s1","part":{"type":"step-start"}}
+{"type":"tool_use","timestamp":1797681601250,"sessionID":"s1","part":{"type":"tool","id":"a","tool":"read","state":{"status":"completed","input":{"path":"src"},"output":"Read directory src, entries 1-1\nlib.rs","time":{"start":1797681601000,"end":1797681601250}}}}
+{"type":"step_finish","timestamp":1797681602000,"sessionID":"s1","part":{"reason":"tool-calls","tokens":{"input":5000,"output":10,"reasoning":5}}}
+{"type":"step_start","timestamp":1797681603000,"sessionID":"s1","part":{"type":"step-start"}}
+{"type":"tool_use","timestamp":1797681604000,"sessionID":"s1","part":{"id":"b","tool":"glob","state":{"status":"completed","input":{"pattern":"**/*.rs","path":"src"},"output":"src/lib.rs"}}}
+{"type":"tool_use","timestamp":1797681605000,"sessionID":"s1","part":{"id":"c","tool":"grep","state":{"status":"completed","input":{"pattern":"fn parse","path":"src"},"output":"private file body","metadata":{"content":[{"text":"private file body"}]}}}}
+{"type":"step_finish","timestamp":1797681606000,"sessionID":"s1","part":{"reason":"tool-calls","tokens":{"input":5000,"output":5}}}
+{"type":"step_start","timestamp":1797681607000,"sessionID":"s1","part":{"type":"step-start"}}
+{"type":"tool_use","timestamp":1797681608000,"sessionID":"s1","part":{"id":"d","tool":"read","state":{"status":"completed","input":{"path":"src/lib.rs"},"output":"private file body","metadata":{"content":[{"text":"private file body"}]}}}}
+{"type":"step_finish","timestamp":1797681609000,"sessionID":"s1","part":{"reason":"tool-calls","tokens":{"reasoning":7}}}
+{"type":"step_start","timestamp":1797681610000,"sessionID":"s1","part":{"type":"step-start"}}
+{"type":"reasoning","timestamp":1797681611000,"sessionID":"s1","part":{"text":"private reasoning"}}
+{"type":"text","timestamp":1797681612000,"sessionID":"s1","part":{"type":"text","text":"See src/lib.rs:4 for the parser."}}
+{"type":"step_finish","timestamp":1797681613000,"sessionID":"s1","part":{"reason":"stop","tokens":{"input":8000,"output":30,"reasoning":3,"cache":{"read":100}}}}

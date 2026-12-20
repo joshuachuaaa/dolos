@@ -1,0 +1,2 @@
+{"type":"thread.started"}
+{"type":"item.started","item":{"id":"edit","type":"file_change","changes":[{"kind":"update","path":"src/import.rs"},{"kind":"update","path":"tests/header.rs"}]}}

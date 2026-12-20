@@ -1,0 +1,4 @@
+{"type":"step_start","sessionID":"guide","cwd":"/example/books","model":"example/flash","timestamp":1609459200000}
+{"type":"tool_use","part":{"tool":"read","id":"a","state":{"status":"completed","input":{"path":"docs/format.md"}}}}
+{"type":"text","timestamp":1609459232000,"part":{"text":"The guide describes both header formats."}}
+{"type":"step_finish","timestamp":1609459234000,"part":{"reason":"stop","cost":0.006,"tokens":{"input":2450,"output":133,"reasoning":34}}}
