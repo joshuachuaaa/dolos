@@ -90,8 +90,24 @@ fn identify_linked_worktrees_and_remove_resolved_conflicts() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert_eq!(text.matches("Merge risk").count(), 2, "{text}");
     assert!(text.contains("b [codex]") && text.contains("c [opencode]"));
-    append(&b, json!({"type":"turn.completed"}));
+    // A linked writer must not downgrade an immediate conflict in the first tree.
+    let d = dir.join("d.opencode.jsonl");
+    append(&d, json!({"type":"step_start","cwd":one}));
+    append(
+        &d,
+        json!({"type":"tool_use","part":{"id":"write","tool":"write","state":{"status":"completed","input":{"path":"src/a, b.rs"}}}}),
+    );
     fs::write(dir.join("c.cwd"), one.to_str().unwrap()).unwrap();
+    w.poll(now, &mut 0).unwrap();
+    for i in [0, 3] {
+        assert_eq!(w.jobs[i].files[0].overlap, Overlap::Writers);
+        assert!(!w.jobs[i].files[0].linked);
+    }
+    assert!(w.jobs[1].files[0].linked);
+    assert_eq!(w.jobs[2].files[0].overlap, Overlap::ReadWrite);
+    assert!(!w.jobs[2].files[0].linked);
+    fs::remove_file(&d).unwrap();
+    append(&b, json!({"type":"turn.completed"}));
     w.poll(now, &mut 0).unwrap();
     assert_eq!(w.jobs[0].files[0].overlap, Overlap::ReadWrite);
     assert!(!w.jobs[0].files[0].linked);

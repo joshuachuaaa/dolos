@@ -745,6 +745,11 @@ fn team_demo_compares_files_and_performance_offline() {
     for label in ["50.0%", "~$0.0040", "34s", "$0.0090", "example/flash"] {
         assert!(stats.contains(label), "{stats}");
     }
+    let laptop = snapshot(
+        Path::new("tests/fixtures/opencode"),
+        &["--snapshot-stats", "--size", "80x12"],
+    );
+    assert!(laptop.contains("DeepSeek"), "{laptop}");
     let prompt = snapshot(&dir.join("verify.agy.jsonl"), &["--diagnose-preview"]);
     assert!(prompt.contains("cargo test header") && prompt.contains("tests/header.rs"));
     let mut w = Watcher::new(vec![dir.into()], true);

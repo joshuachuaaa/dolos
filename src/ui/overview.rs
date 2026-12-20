@@ -170,7 +170,13 @@ fn stats(
         } else {
             format!("{:.1}%", 100. * m.retries as f64 / m.commands as f64)
         };
-        let label = format!("{worker} / {model}");
+        let mut label = format!("{worker} / {model}");
+        if label.width() > name && worker == "opencode" {
+            // A long provider prefix can hide the model entirely on a laptop.
+            if let Some((_, short)) = model.rsplit_once('/') {
+                label = format!("{worker} / {short}");
+            }
+        }
         let mut text = fields(&label, &counts, &time, &retry, &m.cost(&model, rates));
         if wide {
             text.push_str(&format!("   {:>5} / {}", m.retries, m.commands));

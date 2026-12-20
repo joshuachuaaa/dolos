@@ -207,29 +207,43 @@ pub(crate) fn refresh(jobs: &mut [JobState]) {
         }
     }
     for owners in groups.into_values() {
-        let mut active = owners.iter().filter(|(i, _)| !jobs[**i].ended());
-        let writers = active.clone().filter(|(_, o)| o.access.write).count();
-        let count = active.clone().count();
-        let first = active.next().map(|(_, o)| &o.physical);
-        let linked = active.any(|(_, o)| Some(&o.physical) != first);
-        for (i, owner) in owners {
-            let overlap = match (jobs[i].ended(), count, writers) {
-                (true, _, _) => Overlap::Ended,
-                (_, 0..=1, _) => Overlap::Single,
-                (_, _, 0) => Overlap::SharedRead,
-                (_, _, 1) => Overlap::ReadWrite,
-                _ => Overlap::Writers,
+        // Count physical copies separately so a third job in a linked
+        // worktree cannot downgrade two writers editing the same copy.
+        let mut copies = HashMap::<&Path, (usize, usize)>::new();
+        let mut count = 0;
+        let mut writers = 0;
+        for (&i, owner) in &owners {
+            if !jobs[i].ended() {
+                count += 1;
+                writers += usize::from(owner.access.write);
+                let local = copies.entry(&owner.physical).or_default();
+                local.0 += 1;
+                local.1 += usize::from(owner.access.write);
+            }
+        }
+        for (&i, owner) in &owners {
+            let (local, writing) = copies
+                .get(owner.physical.as_path())
+                .copied()
+                .unwrap_or_default();
+            let (overlap, linked) = match (jobs[i].ended(), count, writers) {
+                (true, _, _) => (Overlap::Ended, false),
+                (_, 0..=1, _) => (Overlap::Single, false),
+                (_, _, 0) => (Overlap::SharedRead, local == 1),
+                (_, _, 2..) if owner.access.write => (Overlap::Writers, writing < 2),
+                _ if owner.access.write => (Overlap::ReadWrite, local == 1),
+                _ => (Overlap::ReadWrite, writing == 0),
             };
             jobs[i].files.push(FileRow {
-                path: owner.display,
+                path: owner.display.clone(),
                 access: owner.access,
                 overlap,
-                linked: linked && overlap != Overlap::Ended,
+                linked,
             });
         }
     }
     for job in jobs {
         job.files
-            .sort_by(|a, b| (a.overlap, &a.path).cmp(&(b.overlap, &b.path)));
+            .sort_by(|a, b| (a.overlap, a.linked, &a.path).cmp(&(b.overlap, b.linked, &b.path)));
     }
 }

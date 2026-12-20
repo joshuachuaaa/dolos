@@ -55,7 +55,7 @@ The Files view shows reads (`R`), writes (`W`) and both (`R+W`) in each
 job's latest run. On the board, `[f]` marks possible conflicts.
 
 - **Writers** means multiple active jobs wrote or started writing the same
-  path. **Read/write** means one writer and at least one reader.
+  path. **Read/write** means a reader and a writer share a path.
 - **Merge risk** and **Linked R/W** flag overlaps at the same repository
   path across linked Git worktrees. The working copies are separate.
 - **Shared read** and **Ended** rows stay visible without raising alerts.
@@ -77,8 +77,9 @@ command in the same run. Wider terminals show the raw counts too.
 
 Dolos uses reported USD costs when available. To estimate missing costs
 from token counts, pass `--rates <file>` to the board or a snapshot.
-Use exact model names from the performance table, excluding the worker
-prefix. Prices are USD per million tokens. The demo uses fictional rates.
+Use the full model name without the worker prefix. For OpenCode, include
+the provider and variant from the run header even when the table shortens
+them. Prices are USD per million tokens. The demo uses fictional rates.
 
 ```json
 {
