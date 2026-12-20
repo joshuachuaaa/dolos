@@ -19,7 +19,7 @@ You do not write product code or stage briefs yourself.
 ## Setup (once per session)
 
 1. Read the config file named by `PIPELINE_ENV` (default `~/.config/fable-agy-pipeline/pipeline.env`; see
-   `pipeline.env.example` beside this file). It names the repository, where worktrees go, the branch prefix, the
+   `pipeline.env.example` beside this file). It names the repository, where worktrees go, the optional branch prefix, the
    base branch, the folder for briefs, the folder for worker logs, read-only folders a brief may point at (design boards), and the
    worker model.
 2. Open Dolos on the log folder in a terminal tab the user can see: `dolos "$PIPELINE_LOGS"`. If a Dolos tab is open
@@ -37,9 +37,10 @@ You do not write product code or stage briefs yourself.
 2. **Check the brief.** Settle the names it marks "confirm" by reading the code, and append reviewer notes for
    anything changed since it was written (migration numbers, what landed). Every brief must carry the line: "Run every
    command in the foreground and wait for it to finish; never start a background task."
-3. **Build.** `scripts/launch-agy.sh <job> <brief.md>` makes the worktree `<repo>-<job>` on branch `<prefix><job>`
-   from the base branch (`$PIPELINE_BASE`, default `main`; fetch first when it is a remote branch, and pass
-   `- <ref>` to start from another), copies the brief and what it names into `scratch/`, and runs agy.
+3. **Build.** `scripts/launch-agy.sh <job> <brief.md>` creates the worktree `<repo>-<job>` on branch `<job>`.
+   A nonempty `PIPELINE_BRANCH_PREFIX` is prepended to the branch name. The base is `$PIPELINE_BASE` or
+   `main` by default. Fetch first for a remote base, or pass `- <ref>` to start from another branch.
+   The script copies the brief and what it names into `scratch/` and runs agy.
    Its log is `$PIPELINE_LOGS/<job>.agy.jsonl`; the final report is the last line's `result.response`. Start it in the
    background and wait for the notification; do not poll. Keep at most as many database-heavy jobs as the machine's
    test slots allow.

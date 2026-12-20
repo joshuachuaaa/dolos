@@ -246,6 +246,10 @@ To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/`, copy `
 `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then type `/fable-agy-pipeline` in Claude Code. The
 skill opens Dolos on the folder named by `PIPELINE_LOGS`. It expects a `fable-architect` subagent and the `agy` CLI.
 
+New worker branches use the job name by default. For example, a job named
+`file-tracking` creates branch `file-tracking`. To use a prefix, set
+`PIPELINE_BRANCH_PREFIX` in `pipeline.env`. Existing prefixes still apply.
+
 Both `launch-agy.sh` and `resume-agy.sh` return agy's exit status so the
 caller can detect a failed worker. Refresh both scripts if you installed
 the skill by copying it.

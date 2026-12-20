@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # launch-agy.sh <job> <brief.md> [<worktree>|-] [<base>] [resume]
 #
-# One agy run per job. Without a worktree argument (or with "-"), makes <worktrees>/<repo-name>-<job> on branch
-# <prefix><job> from <base> (default $PIPELINE_BASE, else main). pack.py copies the brief and everything it names into <worktree>/scratch/
+# Without a worktree argument (or with "-"), creates <worktrees>/<repo-name>-<job> from <base>
+# (default $PIPELINE_BASE, else main). The branch is <job> with an optional PIPELINE_BRANCH_PREFIX.
+# pack.py copies the brief and everything it names into <worktree>/scratch/
 # (agy cannot read outside its worktree). A fifth argument "resume" tells the worker that a previous worker's
 # uncommitted changes are already in the worktree.
 #
@@ -13,8 +14,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 [ -f "${PIPELINE_ENV:-$HOME/.config/fable-agy-pipeline/pipeline.env}" ] && . "${PIPELINE_ENV:-$HOME/.config/fable-agy-pipeline/pipeline.env}"
 : "${PIPELINE_REPO:?set PIPELINE_REPO in pipeline.env}" "${PIPELINE_LOGS:?set PIPELINE_LOGS in pipeline.env}"
 model=${PIPELINE_AGY_MODEL:-gemini-4-neon-xhigh}
-# An empty prefix is kept (plain branch names); only an unset one falls back to agy/.
-prefix=${PIPELINE_BRANCH_PREFIX-agy/}
+prefix=${PIPELINE_BRANCH_PREFIX:-}
 worktrees=${PIPELINE_WORKTREES:-$(dirname "$PIPELINE_REPO")}
 
 [ $# -ge 2 ] || { echo "usage: launch-agy.sh <job> <brief.md> [<worktree>|-] [<base>] [resume]" >&2; exit 2; }
