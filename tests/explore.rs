@@ -254,24 +254,24 @@ fn diagnosis_is_opt_in_scoped_to_latest_failure_and_matches_local_preview() {
 }
 
 #[test]
-fn nothing_is_sent_until_the_user_chooses_a_model() {
+fn an_unset_model_uses_the_default_and_a_failure_says_how_to_change_it() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    for unset in [true, false] {
-        let mut cmd = setup(root, "touch called");
-        if unset {
-            cmd.env_remove("DOLOS_OPENCODE_MODEL");
-        } else {
-            cmd.env("DOLOS_OPENCODE_MODEL", " ");
-        }
+    for chosen in [None, Some(" "), Some("examplecloud/lumen-2-fast")] {
+        let mut cmd = setup(root, r#"echo "$*" > "$TEST_ROOT/called"; exit 1"#);
+        match chosen {
+            None => cmd.env_remove("DOLOS_OPENCODE_MODEL"),
+            Some(name) => cmd.env("DOLOS_OPENCODE_MODEL", name),
+        };
         let output = cmd.output().unwrap();
         assert!(!output.status.success());
+        let own = chosen.filter(|name| !name.trim().is_empty());
+        let model = own.unwrap_or("lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max");
+        let called = fs::read_to_string(root.join("called")).unwrap();
+        assert!(called.trim_end().ends_with(&format!("--model {model}")));
         let error = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            error.contains("opencode models") && error.contains("DOLOS_OPENCODE_MODEL="),
-            "{error}"
-        );
-        assert!(!root.join("called").exists() && !root.join("test.opencode.jsonl").exists());
+        assert_eq!(error.contains("opencode models"), own.is_none(), "{error}");
         fs::remove_dir_all(root.join("repo")).unwrap();
+        fs::remove_file(root.join("test.opencode.jsonl")).unwrap();
     }
 }

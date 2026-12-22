@@ -21,8 +21,8 @@ const USAGE: &str = "Usage:
   dolos --diagnose-preview <log>   Print the diagnosis prompt locally
   dolos --diagnose <folder> <log> <new.opencode.jsonl>
                                    Ask OpenCode to investigate the latest failure.
-                                   Explore and diagnose send context to the model
-                                   named in DOLOS_OPENCODE_MODEL.
+                                   Explore and diagnose send context to the model.
+                                   DOLOS_OPENCODE_MODEL chooses another one.
 
 Options:
   --snapshot                       Print one grid frame and exit

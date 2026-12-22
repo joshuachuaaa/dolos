@@ -109,14 +109,14 @@ it calls. This may incur provider charges. Choose a folder whose contents
 you can share, including local edits.
 
 Install OpenCode v2 (tested with 2.6.4) and sign in to a provider in OpenCode.
-Dolos uses those credentials and has no default model. List yours with
+The default model is DeepSeek V4.1 Flash on LithosAI,
+`lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max`. To use another, list yours with
 `opencode models` and name one in `DOLOS_OPENCODE_MODEL`, for example in your
-shell's startup file. A fast, inexpensive model suits most questions.
+shell's startup file. Dolos uses OpenCode's existing credentials.
 
 From this repository, run the following in a terminal.
 
 ```sh
-export DOLOS_OPENCODE_MODEL=<provider/model>
 mkdir -p scratch
 dolos --explore src scratch/trace.opencode.jsonl "Where does a log line become a dashboard row? Cite files and lines."
 dolos --snapshot-detail trace scratch

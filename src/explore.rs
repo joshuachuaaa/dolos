@@ -25,6 +25,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+const MODEL: &str = "lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max";
 const AGENT: &str = include_str!("explore/agent.json");
 
 fn now() -> u128 {
@@ -42,12 +43,10 @@ pub fn run(folder: &Path, log: &Path, question: &str) -> io::Result<()> {
         return Err(io::Error::other("provide a question to explore"));
     }
     let root = folder.canonicalize()?;
-    let model = env::var("DOLOS_OPENCODE_MODEL").unwrap_or_default();
-    if model.trim().is_empty() {
-        return Err(io::Error::other(
-            "choose a model first: list yours with `opencode models`, then set DOLOS_OPENCODE_MODEL=<provider/model>",
-        ));
-    }
+    let chosen = env::var("DOLOS_OPENCODE_MODEL").ok();
+    let model = chosen
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| MODEL.into());
     let cancelled = Arc::new(AtomicBool::new(false));
     for signal in [SIGINT, SIGTERM] {
         flag::register(signal, Arc::clone(&cancelled))?;
@@ -74,6 +73,11 @@ pub fn run(folder: &Path, log: &Path, question: &str) -> io::Result<()> {
             let failure =
                 json!({"type":"error","timestamp":now(),"error":{"message":error.to_string()}});
             writeln!(log, "{failure}")?;
+            if model == MODEL {
+                eprintln!(
+                    "This used the default model. For another, see `opencode models` and set DOLOS_OPENCODE_MODEL=<provider/model>."
+                );
+            }
             Err(error)
         }
     }
