@@ -1,4 +1,4 @@
-claude-prompt.md and agents/opus-bash.md are adapted from the runtime prompt of Microsoft's Freehand
+workers/claude.md, workers/agy.md and agents/opus-bash.md are adapted from the runtime prompt of Microsoft's Freehand
 (https://github.com/microsoft/FreeHand), and meter.py follows the format of its status line:
 
 MIT License

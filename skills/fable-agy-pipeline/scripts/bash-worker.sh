@@ -77,7 +77,7 @@ run_worker() {
   if [ "$kind" = freehand ]; then
     cmd=("${box[@]}" freehand ${session:+--resume "$session"} -p "$prompt" --json --model "$model" --effort "$effort")
   elif [ "$kind" = agy ]; then
-    mkdir -p "$state/config/agents" && cp "$here/../agy-agent.md" "$state/config/agents/dolos-bash.md" || return 1
+    mkdir -p "$state/config/agents" && cp "$here/../workers/agy.md" "$state/config/agents/dolos-bash.md" || return 1
     cmd=("${box[@]}" agy --no-server --agent dolos-bash ${session:+--conversation "$session"} -p "$prompt" --model "$model"
       --mode auto --dangerously-skip-permissions --disable-slash-commands --output-format stream-json)
   else
@@ -85,7 +85,7 @@ run_worker() {
 hook = [{"hooks": [{"type": "command", "command": "python3 " + shlex.quote(sys.argv[1])}]}]
 print(json.dumps({"attribution": {"commit": "", "pr": ""}, "hooks": {"PostToolUse": hook, "PostToolUseFailure": hook}}))' "$here/meter.py")
     cmd=(claude_env "${box[@]}" claude ${session:+--resume "$session"} -p "$prompt" --model "$model" --effort "$effort"
-      --system-prompt-file "$here/../claude-prompt.md" --tools Bash --allowedTools Bash --setting-sources ""
+      --system-prompt-file "$here/../workers/claude.md" --tools Bash --allowedTools Bash --setting-sources ""
       --strict-mcp-config --disable-slash-commands --settings "$settings" --output-format stream-json --verbose)
   fi
   (cd "$dir" && umask 022 && "${cmd[@]}" < /dev/null) 2>> "$log.err" \

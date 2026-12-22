@@ -424,7 +424,7 @@ fn the_claude_worker_has_one_tool_and_its_own_sign_in() {
     for part in [
         "\n--model\nclaude-opus-5-6\n--effort\nxhigh\n",
         "\n--tools\nBash\n--allowedTools\nBash\n--setting-sources\n\n--strict-mcp-config\n",
-        "claude-prompt.md\n",
+        "workers/claude.md\n",
         "meter.py",
     ] {
         assert!(args.contains(part), "{part}: {args}");
@@ -473,7 +473,7 @@ fn the_agy_worker_has_one_tool_and_the_same_launcher() {
     assert!(!args.contains("in the foreground"), "{args}");
     assert_eq!(
         seen(".gemini/config/agents/dolos-bash.md"),
-        include_str!("../skills/fable-agy-pipeline/agy-agent.md")
+        include_str!("../skills/fable-agy-pipeline/workers/agy.md")
     );
     let result = script(root, "resume", "agy", &[]);
     assert!(result.status.success(), "{result:?}");

@@ -117,7 +117,7 @@ fn every_agent_that_ships_has_bash_and_nothing_else() {
     }
     let worker = fs::read_to_string(skill.join("scripts/bash-worker.sh")).unwrap();
     assert!(worker.contains("--tools Bash --allowedTools Bash "));
-    let agy = fs::read_to_string(skill.join("agy-agent.md")).unwrap();
+    let agy = fs::read_to_string(skill.join("workers/agy.md")).unwrap();
     assert!(agy.contains("\ntools:\n  - run_command\nexcludeDefaultComponents: true\n"));
 }
 

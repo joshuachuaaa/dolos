@@ -31,9 +31,9 @@ from `pipeline.env` (see [`pipeline.env.example`](../pipeline.env.example)) or t
   new test files. Then run `launch-bash.sh <checker> <job>-held <that brief> - <commit>`.
 - **Its verdict** is `passed`, `failed` or `not proven`. Record it with
   `log.py <build folder> <n> "held check" <why> <commit that was checked> <verdict>`; `landing.py` reads that row.
-- **A Claude subagent** can stand in for a worker: `prepare.sh`, with the usual arguments, makes the
-  worktree and prints the instructions to give it, word for word. Dolos does not show subagents, and nothing stops one
-  reading outside its worktree, so never tell a builder where the build's folder is.
+- **A Claude subagent** can stand in for a worker: `prepare.sh`, with the usual arguments, makes the worktree and
+  prints the instructions to give it, word for word. Dolos does not show subagents, and nothing stops one reading
+  outside its worktree, so never tell a builder where the build's folder is.
 
 ## Traps that have cost time
 
@@ -59,12 +59,15 @@ from `pipeline.env` (see [`pipeline.env.example`](../pipeline.env.example)) or t
   such as Docker's.
 - **Held-back checks are unreadable to workers,** and the worker is not told where they are. A builder that could read
   them could build to them.
-- **The agy worker is a custom agent,** `agy-agent.md`, which the launcher copies to `~/.gemini/config/agents/`. It has
-  agy's shell and the short prompt; agy adds `manage_task`, for commands in the background. Its shell moves a command to
-  the background after ten seconds, so its prompt says how to wait: a model that is not told keeps thinking until the
-  command ends. `--no-server` keeps its commands inside the sandbox.
+- **The agy worker is a custom agent,** `workers/agy.md`, which the launcher copies to `~/.gemini/config/agents/`. It
+  has agy's shell and the short prompt; agy adds `manage_task`, for commands in the background. Its shell moves a
+  command to the background after ten seconds, so its prompt says how to wait: a model that is not told keeps thinking
+  until the command ends. `--no-server` keeps its commands inside the sandbox.
 - **The Claude worker has its own sign-in,** and the calling session's settings are removed from its environment. An API
   key would be used before the plan and billed per token, so it is dropped unless `PIPELINE_CLAUDE_BILLING=api`.
+- **Claude Code still adds its own text:** a line that says what it is, a description of Bash and a few facts about the
+  machine. The description says to use dedicated tools, which the worker does not have, so `workers/claude.md` says
+  otherwise. `--bare` would drop most of it, but it cannot sign in with a plan.
 - **The usage line** after each Claude command copies Freehand's meter. Its cost is the list price; a plan is not
   billed per token. The prices in `meter.py` are US dollars per million tokens, in this order: input, cache read,
   five-minute cache write, one-hour cache write, output. It waits briefly for the transcript, which Claude Code writes
