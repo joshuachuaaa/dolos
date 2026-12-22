@@ -2,9 +2,6 @@ use super::*;
 use std::collections::VecDeque;
 use std::time::UNIX_EPOCH;
 
-// Freehand has one tool, bash, so a line is a command, streamed text or the end.
-// Its events carry no clock or model. launch-bash.sh adds `at` to every line
-// and `model`, `effort` and `cwd` to the first.
 #[derive(Default)]
 pub(super) struct Parser {
     next: u64,
@@ -39,7 +36,6 @@ impl Parser {
                 let delta = v["delta"].as_str()?.to_owned();
                 (index, Action::Message(delta, None), StepOutcome::Running)
             }
-            // A failed call streams its text again from the start.
             "retry" => (
                 self.text.take().unwrap_or_else(|| self.index()),
                 Action::Message(String::new(), None),
@@ -64,7 +60,6 @@ impl Parser {
                 let status = text(v, "status").unwrap_or_else(|| "UNKNOWN".into());
                 let summary = text(v, "summary").unwrap_or_default();
                 let mut charge = crate::stats::Charge::reported(v);
-                // Freehand counts a model without a known price as free.
                 charge.usd = charge.usd.filter(|usd| *usd > 0.);
                 let good = matches!(status.as_str(), "done" | "replied");
                 return Some(LogEvent::Result(Report {
@@ -78,7 +73,6 @@ impl Parser {
                             if reason.is_empty() { status } else { reason }
                         )
                     },
-                    // The last message is already streamed, so don't show it twice.
                     response: if good && self.text.take().is_some() {
                         String::new()
                     } else {
@@ -89,7 +83,6 @@ impl Parser {
                     ..Report::default()
                 }));
             }
-            // Thinking and context edits only show that the worker is alive.
             _ => (self.next, Action::Other, StepOutcome::Running),
         };
         Some(LogEvent::Step(Step {
@@ -109,8 +102,6 @@ impl Parser {
     }
 }
 
-// Freehand ends every command's output with a line of its own. Only the last line
-// counts, because a command can print the same words.
 fn ending(result: &str) -> (StepOutcome, Option<Duration>) {
     let last = result.lines().last().unwrap_or_default();
     let inner = last.strip_prefix('[').and_then(|s| s.strip_suffix(']'));

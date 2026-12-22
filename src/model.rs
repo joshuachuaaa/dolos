@@ -34,7 +34,6 @@ impl Model {
     }
 
     pub fn opencode(raw: &str) -> Self {
-        // Keep the variant (#max) and speed suffix. The run header has the full route.
         Self {
             name: raw.rsplit('/').next().unwrap_or(raw).into(),
             effort: None,

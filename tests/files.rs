@@ -47,7 +47,6 @@ fn commit(dir: &Path) {
     git(dir, &args);
 }
 
-// A worker that has only a shell: its log names commands, never the files they change.
 fn shell_job(dir: &Path, name: &str, cwd: &Path) -> std::path::PathBuf {
     let log = dir.join(format!("{name}.codex.jsonl"));
     fs::write(dir.join(format!("{name}.cwd")), cwd.to_str().unwrap()).unwrap();
@@ -56,7 +55,6 @@ fn shell_job(dir: &Path, name: &str, cwd: &Path) -> std::path::PathBuf {
         &log,
         json!({"type":"item.completed","item":{"id":1,"type":"command_execution","command":"python3 edit.py","exit_code":0}}),
     );
-    // File times come from the kernel's coarse clock.
     std::thread::sleep(std::time::Duration::from_millis(20));
     log
 }
@@ -89,7 +87,6 @@ fn git_shows_what_a_shell_changed_since_the_job_began() {
     fs::write(one.join("untracked before"), "").unwrap();
     std::thread::sleep(std::time::Duration::from_millis(20));
 
-    // The worker can start in a subfolder. Git still names files from the top.
     let a = shell_job(dir, "a", &one.join("src"));
     shell_job(dir, "b", &two);
     fs::write(one.join("src/lib.rs"), "one").unwrap();
@@ -97,7 +94,6 @@ fn git_shows_what_a_shell_changed_since_the_job_began() {
     fs::write(one.join("src/a \"b\"\nc.rs"), "").unwrap();
     git(&one, &["mv", "src/old/name.rs", "src/new name.rs"]);
     fs::write(two.join("src/lib.rs"), "two").unwrap();
-    // A preserved modification time must not hide a change.
     let past = fs::File::options()
         .write(true)
         .open(two.join("src/lib.rs"))
@@ -124,7 +120,6 @@ fn git_shows_what_a_shell_changed_since_the_job_began() {
         assert!(row.access.write && !row.access.read && row.linked);
         assert_eq!(row.overlap, Overlap::Writers);
     }
-    // Landing the work empties Git's list. A finished job keeps what it did.
     append(&a, json!({"type":"turn.completed"}));
     commit(&one);
     w.poll(now, &mut 0).unwrap();
@@ -154,7 +149,6 @@ fn jobs_that_share_a_worktree_get_no_credit_for_each_others_changes() {
         [0, 0],
         "b overlapped a, so lib.rs could be either's"
     );
-    // A later job alone in the worktree is credited with its own changes only.
     fs::remove_file(dir.join("b.codex.jsonl")).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(20));
     shell_job(dir, "c", &one);
@@ -225,7 +219,6 @@ fn identify_linked_worktrees_and_remove_resolved_conflicts() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert_eq!(text.matches("Merge risk").count(), 2, "{text}");
     assert!(text.contains("b [codex]") && text.contains("c [opencode]"));
-    // A linked writer must not downgrade an immediate conflict in the first tree.
     let d = dir.join("d.opencode.jsonl");
     append(&d, json!({"type":"step_start","cwd":one}));
     append(

@@ -161,7 +161,6 @@ fn stats(job: &JobState, now: SystemTime, width: usize, expected: &Expectations)
     line
 }
 
-// Reserve the suffix (exit status or elapsed time) when shortening a command.
 fn row(
     width: usize,
     label: Span<'static>,
@@ -207,7 +206,6 @@ fn panel(
     if let Some((label, color)) = super::overview::alert(job) {
         lines.push(truncate(&label, w).fg(color).bold().into());
     }
-    // OpenCode run emits tool_use after the result, often between two polls.
     if job.worker() == crate::log::Worker::OpenCode {
         if let Some(HistoryEntry::Step(tool)) = job.history.last() {
             if tool.outcome != StepOutcome::Running {

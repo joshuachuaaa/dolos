@@ -21,7 +21,6 @@ impl JobState {
         if run.open.iter().any(|t| t.step_index == index) {
             return;
         }
-        // A delayed manage_task update must never revive a finished command.
         let (command, started_at) = match run.steps.get(&index).map(|&i| &self.history[i]) {
             Some(HistoryEntry::Step(tool)) if tool.outcome == StepOutcome::Running => (
                 tool.target.clone(),
@@ -91,25 +90,21 @@ impl JobState {
             *message = first_line(message);
         }
         let duration = step.duration.filter(|_| outcome != StepOutcome::Running);
-        // A completed exec item never needs another in-place update.
         let i = if step.completed_item.is_some() {
             self.run.steps.remove(&index).unwrap_or(self.history.len())
         } else {
             *self.run.steps.entry(index).or_insert(self.history.len())
         };
         if let Some(HistoryEntry::Step(old)) = self.history.get_mut(i) {
-            // Repeated agy updates for a completed step are not new attempts.
             if matches!(old.outcome, StepOutcome::ExitCode(_)) {
                 original = None;
             }
-            // Completions can carry just an exit code.
             if !target.is_empty() {
                 old.target = target;
             }
             old.outcome = outcome;
             old.duration = duration;
         } else {
-            // Some exec items have only a completion. History shows the start.
             let elapsed = match (&step.completed_item, duration) {
                 (Some(_), Some(d)) => elapsed.and_then(|t| t.checked_sub(d)),
                 _ => elapsed,

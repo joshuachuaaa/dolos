@@ -75,8 +75,6 @@ pub(super) fn pad(text: &str, width: usize) -> String {
     text
 }
 
-// Byte ranges let history keep line breaks without copying or styling text.
-// The grid takes only its first few rows, even for a single very long word.
 pub(super) fn wrap(text: &str, width: usize) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
     let mut pos = 0;
     std::iter::from_fn(move || {

@@ -6,8 +6,6 @@ use dolos::{
 use serde_json::json;
 use std::{io, path::Path, time::SystemTime};
 
-// Never forward arbitrary records, stderr, conversation text or raw tool output.
-// A preview lets the operator check the remaining metadata before sharing it.
 fn excerpt(value: &str) -> String {
     let lower = value.to_ascii_lowercase();
     if [

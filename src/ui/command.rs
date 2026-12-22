@@ -39,7 +39,6 @@ enum Separator {
     Space,
 }
 
-// Keep shell quoting intact: these tokens are for display, never execution.
 fn split(input: &str, separator: Separator) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = 0;
@@ -80,8 +79,6 @@ fn split(input: &str, separator: Separator) -> Vec<&str> {
     parts
 }
 
-// Compare a single invocation after shell setup. A successful command in a
-// longer chain gives us no exit status for the individual script.
 fn invocation(command: &str) -> Option<(Vec<&str>, Vec<&str>)> {
     let mut cwd = Vec::new();
     let mut parts = split(command, Separator::Statement)
@@ -99,8 +96,6 @@ fn invocation(command: &str) -> Option<(Vec<&str>, Vec<&str>)> {
     }
 }
 
-// Use the same command identity for the panel and the retry rate, even when
-// failures of several different commands are interleaved.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct CommandKey {
     root: Option<String>,
@@ -115,7 +110,6 @@ pub(crate) fn command_key(root: Option<String>, command: &str) -> CommandKey {
             program.rsplit('/').next(),
             Some("python" | "python3" | "node" | "ruby" | "perl" | "sh" | "bash" | "zsh")
         );
-        // Don't mistake an option or subcommand (python -c, cargo test) for a script.
         if !script.starts_with('-')
             && (interpreter || script.contains('/') || Path::new(script).extension().is_some())
         {
@@ -213,8 +207,6 @@ pub fn shorten_command(cmd: &str, cwd: Option<&str>) -> String {
     }
 }
 
-// Recognize literal operands of a few common Codex reads. Never execute the
-// command or try to expand variables, redirection, pipelines or shell globs.
 pub(crate) fn read_arguments(command: &str) -> Vec<String> {
     if command.contains([
         '|', ';', '&', '\n', '<', '>', '$', '`', '*', '?', '\\', '[', '{',

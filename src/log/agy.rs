@@ -130,7 +130,6 @@ fn checklist_item(v: &Value) -> Option<ChecklistItem> {
     })
 }
 
-// Only the preamble is authoritative. Command output can itself contain exit messages.
 fn command_outcome(output: &str) -> StepOutcome {
     for line in output.lines().take(12).map(str::trim) {
         if matches!(line, "Command output:" | "No output from the command.") {

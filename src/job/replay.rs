@@ -24,8 +24,6 @@ impl JobState {
             }
             return;
         }
-        // Agy has durations but no wall clock. Anchor replay at mtime so idle
-        // time and stall detection survive reopening the board.
         if events.is_empty() {
             return;
         }
@@ -99,8 +97,6 @@ impl JobState {
         now: SystemTime,
         sessions: &mut Sessions,
     ) {
-        // Count backwards because the log may start partway through a thread.
-        // Resumed turns can reuse exec item IDs.
         let mut seen = HashMap::new();
         let mut runs = Vec::new();
         let mut model = None;
@@ -170,9 +166,6 @@ impl Turn {
                 continue;
             };
             let Some(kind) = &step.completed_item else {
-                // An open command has only a lower bound on its start. Use the
-                // last session record, or the preceding matched completion if
-                // the agent kept working while the command ran in background.
                 let bound = if step.outcome != StepOutcome::Running {
                     None
                 } else if items.len() == 0 {
@@ -183,8 +176,6 @@ impl Turn {
                 open.entry(step.index).or_insert((i, bound));
                 continue;
             };
-            // IDs differ between logs. Pair in completion order, then fill in
-            // the start by exec index, even if several commands overlapped.
             let Some(item) = items.next() else { return };
             if !kind.replace('_', "").eq_ignore_ascii_case(&item.kind) {
                 return;

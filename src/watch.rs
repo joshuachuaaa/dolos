@@ -61,7 +61,6 @@ impl Reader {
             *job = JobState::new(job.log_path.clone());
             *self = Self::new(job);
         }
-        // Verify the log before accepting an asynchronous reply for its old contents.
         if let Some(initial) = bg.receive(&mut self.replay)? {
             *job = initial;
         } else if self.replay.is_some() {
@@ -88,8 +87,6 @@ impl Reader {
         let worker = job.worker();
         let codex = worker == Worker::Codex;
         let initial = self.first;
-        // Some logs supply wall times. Apply even the first batch as it is
-        // read, without buffering an entire log to reconstruct its timeline.
         let replay = initial && !worker.timed();
         let fallback = if initial {
             meta.modified().unwrap_or(now).min(now)
@@ -124,7 +121,6 @@ impl Reader {
         if codex && self.replay.is_none() {
             self.refresh_model(job, !initial && job.run_count != runs, now, bg)?;
         }
-        // Only agy and Codex report trouble on stderr alone.
         if worker.timed() {
             job.warning = warning.or_else(|| self.log.warning().map(Into::into));
             return Ok(());
@@ -181,7 +177,6 @@ impl Reader {
     ) -> io::Result<()> {
         let codex = job.worker() == Worker::Codex;
         let (end, start) = if bg.demo {
-            // Stage the two completed demo runs at different ages.
             let age = if matches!(events.last(), Some(LogEvent::Result(_))) {
                 if codex { 95 } else { 252 }
             } else {
@@ -317,7 +312,6 @@ impl Watcher {
                 job.unavailable = Some(error.to_string());
             }
         }
-        // Finish all session requests before spending the snapshot budget on Git.
         for job in &mut self.jobs {
             let seen = job
                 .cwd

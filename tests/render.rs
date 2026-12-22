@@ -146,7 +146,6 @@ const SESSION: &str = include_str!(
     "fixtures/codex/sessions/2026/01/07/rollout-2026-01-07T12-00-00-example-clock.jsonl"
 );
 
-// A bundled session gives the watcher a deterministic clock without changing HOME.
 fn timed_grid(name: &str, session: &str) -> String {
     let tmp = Scratch::new(name);
     let dir = tmp.0.join("examples/demo");

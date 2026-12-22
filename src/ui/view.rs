@@ -13,14 +13,12 @@ pub struct ViewState {
     pub rates: crate::stats::Rates,
     pub selected: usize,
     pub expected: Expectations,
-    // None is the board. MAX follows the tail as new history arrives.
     pub detail: Option<usize>,
 }
 
 impl Default for ViewState {
     fn default() -> Self {
         Self {
-            // Follow the first visible job until the user moves the selection.
             overview: None,
             offset: 0,
             rates: Default::default(),
@@ -31,8 +29,6 @@ impl Default for ViewState {
     }
 }
 
-// The watcher keeps selection by log path. Draw and navigate in screen order
-// without moving the underlying jobs when a run ends or resumes.
 pub(super) struct Board {
     pub order: Vec<usize>,
     pub active: usize,

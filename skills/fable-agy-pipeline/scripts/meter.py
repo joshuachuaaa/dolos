@@ -1,31 +1,22 @@
 #!/usr/bin/env python3
-"""A Claude Code hook that appends Freehand's one-line meter after every command. It reports state, never advice.
-
-    [harness] turn 7 | context 41200 tokens | total in 188000 (cached 171000) out 9100 | $0.41 | 6.2 min elapsed
-
-Claude Code names the transcript in the hook's input. One reply can be several transcript lines with the same id and
-usage, so count each id once. The cost is the list price: a Claude plan is not billed per token.
-"""
 import json
 import sys
 import time
 from datetime import datetime, timezone
 
-# USD per million tokens: input, cache read, 5-minute cache write, 1-hour cache write, output.
 PRICES = {"claude-opus-5-6": (4, 0.20, 5, 8, 20), "claude-opus-5-5": (4, 0.20, 5, 8, 20)}
 
 hook = json.load(sys.stdin)
 
 
 def read():
-    """Usage by reply, the start time and the model, and whether the reply that ran this command is there yet."""
     replies, first, model, here = {}, None, "", False
     with open(hook["transcript_path"], encoding="utf-8") as transcript:
         for line in transcript:
             try:
                 event = json.loads(line)
             except ValueError:
-                continue  # the line being written now
+                continue
             first = first or event.get("timestamp")
             message = event.get("message") or {}
             if event.get("type") == "assistant" and message.get("usage"):
@@ -35,7 +26,6 @@ def read():
     return replies, first, model, here
 
 
-# Claude Code writes the transcript a moment after the reply, so a quick command can finish first.
 for _ in range(20):
     replies, first, model, here = read()
     if here:

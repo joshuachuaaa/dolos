@@ -131,7 +131,6 @@ fn a_subagent_prompt_prepares_the_worktree_without_running_agy() {
     commit(root);
     let worktree = root.join("work tree-demo");
     let shell = format!("cd \"{}\" &&", worktree.display());
-    // The second run takes over a worktree that a worker has already started in.
     for takeover in [false, true] {
         let mut cmd = worker(root, "launch", &["--prompt", "demo"]);
         if takeover {

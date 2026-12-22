@@ -66,7 +66,6 @@ impl Parser {
         };
         let action = match kind {
             "agent_message" => {
-                // Item updates are full snapshots. Only send finished commentary as a delta.
                 if !done {
                     Action::Message(String::new(), None)
                 } else if v["phase"] == "final_answer" {
@@ -86,7 +85,6 @@ impl Parser {
                 )
             }
             "todo_list" => {
-                // A plan can stay open for the whole turn. Each revision takes effect now.
                 outcome = StepOutcome::Done;
                 Action::Plan(plan(v["items"].as_array()?.iter().filter_map(|item| {
                     Some((text(item, "text")?, item["completed"] == true))
@@ -171,7 +169,6 @@ fn task(line: &str) -> Option<(String, bool)> {
     (!title.is_empty()).then(|| (title.into(), done))
 }
 
-// Only contiguous blocks count. A single checkbox is ordinary prose.
 pub(crate) fn markdown_plan(text: &mut String) -> Option<Vec<ChecklistItem>> {
     if !text.contains("] ") {
         return None;

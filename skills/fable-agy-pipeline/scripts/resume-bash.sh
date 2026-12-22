@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# resume-bash.sh <freehand|claude> <job> <message.md>
-#
-# A follow-up round in the job's session. pack.py copies the message into scratch/brief/task.md, replacing the previous
-# task: put your answer first and the original brief below it. The log is appended to.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null

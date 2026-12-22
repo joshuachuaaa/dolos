@@ -1,8 +1,6 @@
 use super::*;
 use std::collections::HashMap;
 
-// `claude -p --output-format stream-json --verbose`: one content block per line.
-// launch-bash.sh adds `at` to every line and `effort` to the first.
 #[derive(Default)]
 pub(super) struct Parser {
     next: u64,
@@ -36,7 +34,6 @@ impl Parser {
             ("assistant", Some("text")) => {
                 self.said = block["text"].as_str()?.to_owned();
                 done = Some("agent_message".into());
-                // A following command leaves this as progress. The result makes it the report.
                 let action = Action::FinalAnswer(self.said.clone());
                 (self.index(), action, StepOutcome::Done)
             }
@@ -78,7 +75,6 @@ impl Parser {
                             if reason.is_empty() { kind() } else { reason }
                         )
                     },
-                    // The result repeats the last message, which is already in the history.
                     response: if good && response == clean(&self.said) {
                         String::new()
                     } else {
@@ -92,7 +88,6 @@ impl Parser {
                     ..Report::default()
                 }));
             }
-            // Thinking, hooks and limits only show that the worker is alive.
             _ => (self.next, Action::Other, StepOutcome::Running),
         };
         Some(LogEvent::Step(Step {
@@ -112,7 +107,6 @@ impl Parser {
     }
 }
 
-// A failed command's result opens with its exit code. A successful one has only its output.
 fn ending(block: &Value, command: bool) -> StepOutcome {
     if block["is_error"] != true {
         return if command {

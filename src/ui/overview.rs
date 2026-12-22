@@ -131,7 +131,6 @@ fn stats(
     if groups.is_empty() {
         return vec![" No runs recorded yet.".dark_gray().into()];
     }
-    // Reserve numeric columns before shortening model names.
     let wide = width >= 91;
     let compact = width < 65;
     let name = width
@@ -172,7 +171,6 @@ fn stats(
         };
         let mut label = format!("{worker} / {model}");
         if label.width() > name && worker == "opencode" {
-            // A long provider prefix can hide the model entirely on a laptop.
             if let Some((_, short)) = model.rsplit_once('/') {
                 label = format!("{worker} / {short}");
             }

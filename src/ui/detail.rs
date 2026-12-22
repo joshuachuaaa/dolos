@@ -83,8 +83,6 @@ fn clock(elapsed: Option<Duration>) -> String {
     }
 }
 
-// Steps always occupy one row, including after an in-place completion.
-// Only appended messages/reports (or a change of width) need new breaks.
 #[derive(Default)]
 pub(crate) struct HistoryIndex {
     width: usize,
@@ -111,7 +109,6 @@ impl HistoryIndex {
             }
             let (text, indent) = match entry {
                 HistoryEntry::StatusMessage(t, text) => {
-                    // The clock column grows by one cell per extra hour digit.
                     let hours = t.unwrap_or_default().as_secs() / 3600;
                     (text, 11 + hours.checked_ilog10().unwrap_or(0) as usize)
                 }

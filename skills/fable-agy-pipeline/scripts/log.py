@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""log.py <build folder> <stage> <what> <why> <evidence> <result>
-
-Append one row to <build folder>/decisions.tsv: a decision, a verdict or a landing. Evidence is a pointer, such as a
-commit or a log file. Rows are never edited: a wrong one gets a new row that says so.
-"""
 import os
 import sys
 from datetime import datetime

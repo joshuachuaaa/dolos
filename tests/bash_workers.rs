@@ -47,7 +47,6 @@ fn messages(job: &JobState) -> Vec<&str> {
 
 #[test]
 fn a_real_stream_shows_its_commands_checklist_model_and_report() {
-    // The last lines are the model's final message and the result that repeats it.
     let job = common::replay("walk.freehand", 13);
     assert!(!job.ended());
     assert_eq!(job.checklist[1].status, ChecklistStatus::InProgress);
@@ -185,14 +184,12 @@ fn a_claude_stream_shows_its_commands_checklist_model_and_report() {
             .iter()
             .all(|item| item.status == ChecklistStatus::Done)
     );
-    // The result repeats the last message. Show it once.
     assert_eq!(
         messages(&job),
         ["Done: added src/new.rs and changed src/lib.rs."]
     );
     assert_eq!(job.tokens_used(), 240);
 
-    // Claude counts tokens for each run, and cost for the whole session.
     let job = common::replay("walk.claude", usize::MAX);
     assert_eq!((job.run_count, job.tokens_used()), (2, 280));
     let jobs = [job];
@@ -248,7 +245,6 @@ fn claude_failures_and_other_tools_keep_their_meaning() {
     }
 }
 
-// Stands in for both workers, which are first asked about their sign-in.
 const STUB: &str = r#"#!/bin/sh
 case "$1 $2" in "auth status"|"status ") exit "${SIGNED_OUT:-0}";; esac
 env > "$OUT/env"
@@ -375,7 +371,6 @@ fn freehand_is_sandboxed_unless_the_config_says_otherwise() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     setup(root);
-    // Record the sandbox's arguments, then run what follows them.
     install(
         &root.join("bwrap"),
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$OUT/box\"\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
@@ -397,7 +392,6 @@ fn freehand_is_sandboxed_unless_the_config_says_otherwise() {
     let writable: Vec<_> = writable.iter().filter_map(|s| s.lines().next()).collect();
     let expected = [&root.join("work tree-demo"), &root.join("state"), &extra];
     assert_eq!(writable, expected.map(|p| p.to_str().unwrap()));
-    // A builder must not find or read the checks its work will face.
     let hidden = format!("--ro-bind\n/dev/null\n{}\n", held.display());
     assert_eq!(box_args.matches("/dev/null").count(), 1, "{box_args}");
     assert!(box_args.contains(&hidden), "{box_args}");
@@ -413,7 +407,6 @@ fn the_claude_worker_has_one_tool_and_its_own_sign_in() {
     let root = temp.path();
     setup(root);
     let seen = |name: &str| fs::read_to_string(root.join(name)).unwrap();
-    // What a calling Claude session or a stray API key would otherwise pass on.
     let outer = [
         ("ANTHROPIC_API_KEY", "billed-per-token"),
         ("ANTHROPIC_BASE_URL", "http://caller"),
@@ -446,7 +439,6 @@ fn the_claude_worker_has_one_tool_and_its_own_sign_in() {
     assert_eq!(job.model.as_ref().unwrap().label(), "claude-opus-5-6 xhigh");
     assert_eq!((job.run_count, job.stop_reason()), (2, None));
 
-    // An API key is used only on request, and a missing sign-in stops the launch.
     let api = [
         outer[0],
         ("PIPELINE_CLAUDE_BILLING", "api"),
@@ -490,7 +482,6 @@ fn the_meter_counts_each_reply_once() {
     let line = output["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
-    // 20 plain, 1M cached, 2,000 written for an hour, 100,500 out.
     let expected = "[harness] turn 2 | context 1001010 tokens | total in 1002020 (cached 1000000) out 100500 | $2.23 | ";
     assert!(line.starts_with(expected), "{line}");
 }
@@ -539,7 +530,6 @@ fn without_a_config_the_launcher_uses_the_repository_it_is_run_in() {
         watcher.jobs[0].cwd.as_deref(),
         root.join("work tree-demo").to_str()
     );
-    // The brief and temporary files stay out of the worker's changes.
     let status = Command::new("git")
         .args(["status", "--porcelain"])
         .current_dir(root.join("work tree-demo"))
@@ -557,7 +547,6 @@ fn without_a_config_the_launcher_uses_the_repository_it_is_run_in() {
 
 #[test]
 fn packing_warns_about_what_would_stop_a_worker() {
-    // Not in /tmp, which the packer takes for a system folder.
     let temp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
     let root = temp.path().canonicalize().unwrap();
     let briefs = root.join("briefs");
@@ -654,4 +643,122 @@ fn the_example_config_builds_with_claude_and_checks_with_another_vendor() {
     }
     let architect = include_str!("../skills/fable-agy-pipeline/agents/opus-architect.md");
     assert!(architect.contains("\nmodel: claude-opus-5-6\n"));
+}
+
+#[test]
+fn a_finished_row_shows_what_happened_not_a_heading() {
+    let temp = tempfile::tempdir().unwrap();
+    for (job, report, shown) in [
+        (
+            "held",
+            "- [x] Run them\n\n## Results\n\n**All four checks passed.** No failures.",
+            "All four checks passed.",
+        ),
+        (
+            "table",
+            "| Check | Result |\n|---|---|\n| one | PASS |\n\nOne check passed.",
+            "One check passed.",
+        ),
+        ("only", "## Done", "Done"),
+    ] {
+        let start = json!({"type":"session","session":"s","model":"m","at":1_797_922_500_000_u64});
+        let end = json!({"type":"result","status":"done","summary":report,"session":"s","model":"m",
+            "usage":{"model_calls":1,"tool_calls":0,"input_tokens":1,"output_tokens":1},"at":1_797_922_527_000_u64});
+        fs::write(
+            temp.path().join(format!("{job}.freehand.jsonl")),
+            format!("{start}\n{end}\n"),
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_dolos"))
+            .args(["--snapshot", "--size", "120x20"])
+            .arg(temp.path())
+            .output()
+            .unwrap();
+        let screen = String::from_utf8(output.stdout).unwrap();
+        let row = screen
+            .lines()
+            .find(|line| line.contains(&format!("{job} [freehand]")))
+            .unwrap();
+        assert!(row.contains(&format!("  {shown}")), "{row}");
+        assert!(!row.contains("**") && !row.contains('#'), "{row}");
+    }
+}
+
+#[test]
+fn a_stage_lands_only_with_a_verdict_on_the_code_it_lands() {
+    let temp = tempfile::tempdir().unwrap();
+    let (tree, build) = (temp.path().join("tree"), temp.path().join("build"));
+    fs::create_dir_all(&build).unwrap();
+    fs::create_dir(&tree).unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(&tree)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let save = |name: &str, text: &str| {
+        fs::write(tree.join(name), text).unwrap();
+        git(&["add", name]);
+        git(&["commit", "-qm", name]);
+        git(&["rev-parse", "HEAD"])
+    };
+    let script = |name: &str, args: &[&str]| {
+        let output = Command::new("python3")
+            .arg(format!("skills/fable-agy-pipeline/scripts/{name}"))
+            .args(args)
+            .output()
+            .unwrap();
+        let said = [output.stdout, output.stderr].concat();
+        (output.status.success(), String::from_utf8(said).unwrap())
+    };
+    let folder = build.to_str().unwrap();
+    let land = || script("landing.py", &[folder, "1", tree.to_str().unwrap(), "main"]);
+    let verdict = |commit: &str, result: &str| {
+        assert!(
+            script(
+                "log.py",
+                &[folder, "1", "held check", "money", commit, result]
+            )
+            .0
+        );
+    };
+    let refused = |why: &str| {
+        let (ok, said) = land();
+        assert!(!ok && said.contains(why), "{said}");
+    };
+
+    git(&["init", "-qb", "main"]);
+    save("pay.py", "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6\n");
+    git(&["switch", "-qc", "stage"]);
+    let built = save("pay.py", "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 60\n");
+    assert!(land().0, "a stage without held-back checks may land");
+
+    fs::write(build.join("holdback-1.md"), "").unwrap();
+    refused("no \"held check\" row");
+    verdict(&built, "not proven");
+    refused("not proven");
+    verdict(&built, "passed");
+    assert!(land().0);
+
+    git(&["switch", "-q", "main"]);
+    save("pay.py", "a = 10\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6\n");
+    git(&["switch", "-q", "stage"]);
+    git(&["merge", "-q", "--no-edit", "main"]);
+    save("test_held.py", "");
+    let (ok, said) = land();
+    assert!(
+        ok && said.contains("read it: test_held.py"),
+        "a merge keeps the verdict: {said}"
+    );
+
+    fs::write(tree.join("pay.py"), "loose").unwrap();
+    refused("uncommitted");
+    let fixed = save("pay.py", "a = 10\nb = 2\nc = 3\nd = 4\ne = 5\nf = 61\n");
+    refused("changed after its held check");
+    verdict(&fixed, "passed");
+    assert!(land().0);
 }

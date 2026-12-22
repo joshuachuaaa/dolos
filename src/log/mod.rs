@@ -32,7 +32,6 @@ impl Worker {
         }
     }
 
-    /// Whether log lines carry wall times, so a replay needs no reconstruction.
     pub(crate) fn timed(self) -> bool {
         matches!(self, Self::OpenCode | Self::Freehand | Self::Claude)
     }
@@ -116,7 +115,6 @@ pub struct Step {
     pub at: Option<SystemTime>,
     pub index: u64,
     pub id: Option<String>,
-    // Only item.completed consumes a rollout record. Plan updates can also be Done.
     pub(crate) completed_item: Option<String>,
     pub duration: Option<Duration>,
     pub action: Action,
@@ -184,8 +182,6 @@ fn tokens(v: &Value) -> Option<u64> {
         .then(|| output.saturating_add(thinking.unwrap_or_default()))
 }
 
-// Consume entire terminal sequences, including OSC links and string controls.
-// Only LF has layout meaning. Run this after assembling streamed text deltas.
 pub fn clean(text: &str) -> String {
     if !text.chars().any(char::is_control) {
         return text.into();

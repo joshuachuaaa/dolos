@@ -102,14 +102,27 @@ fn summary(job: &JobState) -> &str {
             .or_else(|| reason.strip_prefix("jetski: no output produced — "))
             .unwrap_or(reason);
     }
-    // Every worker but agy keeps the final answer separate from progress messages.
-    // An agy report can contain the whole conversation.
     if let (true, Some(HistoryEntry::FinalReport(_, report))) =
         (job.worker() != crate::log::Worker::Agy, job.history.last())
     {
-        if let Some(line) = report.response.lines().next() {
+        if let Some(line) = headline(&report.response) {
             return line;
         }
     }
     job.latest_status.as_deref().unwrap_or_default()
+}
+
+fn headline(report: &str) -> Option<&str> {
+    let lines = || report.lines().map(str::trim).filter(|l| !l.is_empty());
+    let line = lines()
+        .find(|l| !["#", "|", "---", "- ["].iter().any(|p| l.starts_with(p)))
+        .or_else(|| lines().next())?;
+    let line = line.trim_start_matches('#').trim_start();
+    match line
+        .strip_prefix("**")
+        .and_then(|rest| rest.split_once("**"))
+    {
+        Some((bold, rest)) if rest.trim().is_empty() || bold.ends_with(['.', '!']) => Some(bold),
+        _ => Some(line),
+    }
 }

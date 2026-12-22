@@ -2,7 +2,6 @@ use crate::job::JobState;
 use serde_json::Value;
 use std::{collections::BTreeMap, io, path::Path, time::Duration};
 
-/// Reported USD always takes precedence over optional per-million token rates.
 #[derive(Clone, Copy, Default)]
 pub struct Charge {
     pub usd: Option<f64>,
@@ -35,9 +34,7 @@ impl Charge {
         }
     }
 
-    // agy and Codex log cumulative usage when a conversation resumes.
     pub(crate) fn delta(self, previous: &mut Self) -> Self {
-        // An omitted counter on a failed turn does not reset the baseline.
         let prior = *previous;
         previous.usd = self.usd.or(prior.usd);
         previous.input = self.input.or(prior.input);

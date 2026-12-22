@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""pack.py <worktree> <brief.md>: copy what a brief names into <worktree>/scratch/ and write scratch/brief/task.md.
-
-agy cannot read outside its worktree, so every file or folder the brief names by absolute path under PIPELINE_BRIEFS
-or a PIPELINE_SHARED_ROOTS folder is copied in and the path rewritten. Held-back files (holdback*.md, held-*.md) are
-never copied, so a builder never sees the checks that will be run on its work.
-"""
 import os
 import re
 import shutil
@@ -12,7 +6,6 @@ import sys
 
 
 def load_env():
-    """Read the pipeline config (simple KEY=value lines) under the environment's own values."""
     path = os.environ.get("PIPELINE_ENV", os.path.expanduser("~/.config/fable-agy-pipeline/pipeline.env"))
     values = {}
     if os.path.isfile(path):
@@ -62,7 +55,6 @@ def rewrite(match):
             src = root + rel.rstrip("/.,")
             dst = os.path.join(worktree, local + rel.rstrip("/.,"))
             if os.path.exists(src):
-                # Pictures: bring the whole folder, so names beside the one named (other sizes, dark) also exist.
                 if src.endswith(".png"):
                     copy(os.path.dirname(src), os.path.dirname(dst))
                 else:
@@ -74,7 +66,6 @@ def rewrite(match):
 
 
 pattern = "(?:" + "|".join(re.escape(r) for r in ROOTS) + r")[^\s`)\],;]+"
-# The worker cannot ask, so say now what it would trip over. Every machine has the system's own folders.
 SYSTEM = ("/bin/", "/dev/", "/etc/", "/lib", "/opt/", "/proc/", "/sbin/", "/sys/", "/tmp/", "/usr/", "/var/")
 for path in sorted(set(re.findall(r"(?<![\w.:/~$}-])/[\w.-]+(?:/[\w.-]+)+", re.sub(pattern, "", text)))):
     if os.path.exists(path.rstrip(".")) and not path.startswith((worktree, *SYSTEM)):

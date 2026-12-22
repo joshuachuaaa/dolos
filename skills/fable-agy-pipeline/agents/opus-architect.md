@@ -14,6 +14,8 @@ never write product code.
 
 - Start with what your prompt names: the dossier or code paths, the build folder's `plan.md` and earlier briefs, the
   approved pictures and the user's recorded decisions.
+- If your prompt names a guide to using the app, read it. Make "Done means" something it can show, and copy the steps
+  the worker needs into the brief.
 - Search the code when the design depends on something they leave out, and settle facts there rather than guessing.
   Write "confirm" beside anything you could not settle, for the reviewer to check.
 - Use the shell only to read (`rg`, `git log`, `git show`, `git diff`). Never build, test, commit or change a file

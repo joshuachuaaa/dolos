@@ -4,7 +4,6 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
-// A writer can swap the path between stat and open. Never block on a FIFO.
 pub(crate) fn regular(path: &Path) -> io::Result<(File, Metadata)> {
     let check = |m: Metadata| {
         if m.is_file() {
@@ -50,7 +49,6 @@ impl Tail {
         if self.identity != Some((meta.dev(), meta.ino())) || meta.len() < self.offset {
             return Ok(true);
         }
-        // Truncation followed by regrowth can happen entirely between polls.
         if self.offset > 0
             && (meta.len() != self.offset || self.change != (meta.ctime(), meta.ctime_nsec()))
         {
@@ -84,8 +82,6 @@ impl Tail {
         file.seek(SeekFrom::Start(self.offset))?;
         let mut reader = BufReader::with_capacity(65536, (&file).take(meta.len() - self.offset));
         loop {
-            // Bound read_until itself. Discard a too-long line through its
-            // delimiter, never interpreting a JSON-looking suffix as an event.
             let room = LIMIT + 1 - self.partial.len();
             let n = reader
                 .by_ref()

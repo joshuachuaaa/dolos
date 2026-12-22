@@ -127,7 +127,6 @@ impl JobState {
         }
     }
 
-    // A read-only frame needs neither parser bookkeeping nor partial text.
     pub(crate) fn display_copy(&self) -> Self {
         let mut snapshot = Self {
             name: self.name.clone(),
@@ -230,7 +229,6 @@ impl JobState {
                     self.conversation_id = step.id.clone();
                 }
                 self.run.waiting = None;
-                // Moving on before a command finishes makes it a background task.
                 if !self.run.steps.contains_key(&step.index) {
                     for tool in &mut self.run.open {
                         if tool.is_command {
@@ -253,7 +251,6 @@ impl JobState {
         }
     }
 
-    // Freehand never marks the end of streamed text. The next step does.
     fn close_message(
         &mut self,
         next: u64,
@@ -289,7 +286,6 @@ impl JobState {
             _ => return,
         };
         let index = step.index;
-        // These send whole messages, each of which may be the last.
         let whole = matches!(self.worker(), Worker::OpenCode | Worker::Claude);
         let run = &mut self.run;
         if step.outcome == StepOutcome::Interrupted {
@@ -321,7 +317,6 @@ impl JobState {
                 }
             }
             if answer {
-                // A torn turn.completed must not hide an already complete answer.
                 run.answer = Some(self.history.len());
             }
             if !answer || whole || self.latest_status.is_none() {
@@ -392,7 +387,6 @@ impl JobState {
         let per_run = opencode || self.worker() == Worker::Claude;
         let totals = self.totals_for(report.id.take());
         if per_run {
-            // OpenCode counts each step and Claude each run, not the whole session.
             totals.steps = totals.steps.saturating_add(report.tokens);
         } else {
             totals.result = totals.result.max(report.tokens);
@@ -429,7 +423,6 @@ impl JobState {
             }
         }
         let response = &report.response;
-        // Some workers repeat a long streamed message in the report.
         if matches!(self.history.last(), Some(HistoryEntry::StatusMessage(_, text))
             if text.len() > 400 && response.ends_with(text))
         {
@@ -445,7 +438,6 @@ impl JobState {
     }
 
     pub fn tokens_used(&self) -> u64 {
-        // Resumed results can be cumulative, so never add them to streamed usage.
         self.totals
             .values()
             .map(|t| t.result.max(t.steps))

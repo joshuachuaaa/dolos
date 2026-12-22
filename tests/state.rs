@@ -419,7 +419,6 @@ fn discovery_after_finishing_or_removing_a_job_preserves_the_other_path() {
     w.poll(NOW, &mut selected).unwrap();
     assert_eq!(w.jobs.len(), 2);
     assert!(w.jobs[0].ended());
-    // Exercise the review's forced removal independently of view filtering.
     w.jobs.retain(|j| !j.ended());
     fs::write(dir.0.join("c.agy.jsonl"), "").unwrap();
     w.poll(NOW, &mut selected).unwrap();

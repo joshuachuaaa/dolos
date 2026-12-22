@@ -1,5 +1,3 @@
-// OpenCode's grep can see files that an individual read rule would hide.
-// Give all three tools the same small, disposable view of the chosen folder.
 use rustix::fs::{Mode, OFlags, openat};
 use std::{
     fs::{self, File},
@@ -35,7 +33,6 @@ fn excluded(path: &str) -> bool {
     })
 }
 
-// Reject symlinks at every level, including a directory replaced since git ls-files.
 fn source(root: &File, path: &str) -> io::Result<File> {
     let mut dir = root.try_clone()?;
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;

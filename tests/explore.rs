@@ -8,7 +8,6 @@ use std::{
     time::SystemTime,
 };
 
-// A local executable captures the CLI contract. Tests never consult a provider.
 fn setup(dir: &Path, script: &str) -> Command {
     let repo = dir.join("repo");
     let src = repo.join("source");

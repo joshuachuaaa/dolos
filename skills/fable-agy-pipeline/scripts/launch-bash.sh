@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# launch-bash.sh <freehand|claude> <job> <brief.md> [<worktree>|-] [<base>] [resume]
-#
-# A worker whose only tool is bash (see bash-worker.sh), with the arguments, worktree and brief of launch-agy.sh.
-# Writes <logs>/<job>.<kind>.jsonl, <logs>/<job>.<kind>.err and <logs>/<job>.cwd. Without a pipeline.env it works on the
-# repository you are in, from its current commit.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
@@ -16,7 +11,6 @@ kind=$1
 shift
 worker_ready "$kind" || exit
 worker_defaults "$2" || exit
-# This checks the job name, makes the worktree and packs the brief. Its instructions are for a Claude subagent.
 bash "$here/launch-agy.sh" --prompt "$@" >/dev/null || exit
 job=$1 dir=${3:--}
 [ "$dir" != - ] || dir=${PIPELINE_WORKTREES:-$(dirname "$PIPELINE_REPO")}/$(basename "$PIPELINE_REPO")-$job

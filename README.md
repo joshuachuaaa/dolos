@@ -8,7 +8,7 @@
 
 # Dolos
 
-A terminal dashboard that watches agy, Codex, OpenCode, Freehand and Claude
+A terminal dashboard that watches Claude, Freehand, agy, Codex and OpenCode
 jobs. Watching logs works offline. You can also ask OpenCode to trace code through a Git folder.
 
 ![Dolos showing two working agents and two jobs in Finished](assets/screenshot.png)
@@ -42,7 +42,7 @@ allow up to two seconds of waiting for background replies in total.
 ## Check for overlapping work
 
 Open `dolos examples/team` and press `f` to see files grouped by overlap.
-The demo uses synthetic logs from all three workers. These commands also
+The demo uses synthetic logs. These commands also
 work offline without an agent account.
 
 ```sh
@@ -279,7 +279,8 @@ Write the task in a file, with a line that says what "Done means", then run this
 
 It creates a worktree and a branch named `fix-login` from your current commit, prints the `dolos` command that shows
 the job, and leaves the changes uncommitted for you to review. To send a follow-up in the same session, run
-`resume-bash.sh claude fix-login <message file>`.
+`resume-bash.sh claude fix-login <message file>`. The [scripts guide](skills/fable-agy-pipeline/scripts/README.md) lists
+every script and why it works the way it does.
 
 Neither worker asks before it runs a command. The sandbox lets it write only in the worktree, its own folder and a
 private `/tmp`. It can still read your files and use the network, so give it work you trust.
@@ -292,7 +293,8 @@ To change the model, effort, branch prefix or folders, or to let commands write 
 `skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch: an Opus 5.6
 architect plans and designs each stage, bash-only Claude workers build it in their own git worktrees, Dolos shows
 their logs, and the main session reviews, has Freehand run an independent held-back check on risky stages, and lands
-them one at a time. Small changes skip most of that. Each build keeps a `decisions.tsv` you can audit.
+them one at a time. Small changes skip most of that. Each build keeps a `decisions.tsv` you can audit,
+and a risky stage cannot land without a passed check on the code it lands.
 
 To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/` and its `agents/opus-architect.md` to
 `~/.claude/agents/`, copy `pipeline.env.example` to `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then
@@ -327,6 +329,9 @@ The pipeline borrows several rules from [pstack](https://github.com/cursor/plugi
 the premise after two failed fixes, and turn a repeated mistake into a check instead of another instruction.
 
 ## Development
+
+The code carries no comments, except instructions that a tool reads. Put a reason a reader needs in a name, a test or
+a document.
 
 GitHub Actions runs the following checks on pull requests and pushes to
 `main`. Tests use synthetic logs, temporary repositories and local stubs.

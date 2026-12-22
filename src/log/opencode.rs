@@ -21,7 +21,6 @@ impl Parser {
         let kind = v["type"].as_str()?;
         Some(match kind {
             "step_start" => {
-                // Every model call starts a step, including those after tool calls.
                 if self.active && (id.is_none() || self.session == id) {
                     return None;
                 }
@@ -75,7 +74,6 @@ impl Parser {
                 completed_item: Some("agent_message".into()),
                 duration: None,
                 outcome: StepOutcome::Done,
-                // A following tool leaves this as progress. A stop promotes it to a report.
                 action: Action::FinalAnswer(part["text"].as_str()?.into()),
             }),
             "step_finish" => {
@@ -140,8 +138,6 @@ fn elapsed(time: &Value) -> Option<Duration> {
     Some(Duration::from_millis(ms))
 }
 
-// Only display arguments that identify the operation. File contents, patches,
-// reasoning and arbitrary tool output don't belong in the dashboard.
 fn tool(name: &str, state: &Value, outcome: &mut StepOutcome) -> Action {
     let input = &state["input"];
     let path = text(input, "path")

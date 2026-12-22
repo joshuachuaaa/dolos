@@ -1,4 +1,3 @@
-// Keep original paths separate from the shortened labels used in history.
 use crate::{job::JobState, log::StepOutcome, tail::regular};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -43,7 +42,6 @@ impl Trace {
             _ => return,
         };
         let mut entries = self.pending.remove(&index).unwrap_or_default();
-        // A completion may omit the arguments supplied at the start.
         if paths.iter().any(|p| !p.is_empty()) {
             entries = paths
                 .into_iter()
@@ -128,8 +126,6 @@ fn pointer(path: &Path) -> Option<String> {
     Some(data.trim().to_owned())
 }
 
-// A linked worktree has a .git file and a commondir pointer in its private
-// Git directory. A basename or matching relative path alone is insufficient.
 pub(crate) fn repo(cwd: &Path) -> Option<(PathBuf, PathBuf)> {
     for root in cwd.ancestors() {
         let git = root.join(".git");
@@ -165,7 +161,6 @@ pub(crate) fn refresh(jobs: &mut [JobState]) {
     let mut roots = HashMap::new();
     let mut repositories = HashMap::new();
     for job in jobs.iter() {
-        // A relative cwd belongs to the worker, whose launch directory is unknown.
         if let Some(cwd) = job.cwd.as_deref().filter(|s| Path::new(s).is_absolute()) {
             roots.entry(cwd.to_owned()).or_insert_with(|| {
                 let cwd = Path::new(cwd);
@@ -182,7 +177,6 @@ pub(crate) fn refresh(jobs: &mut [JobState]) {
         let root = dir.ancestors().find(|dir| repositories.contains_key(*dir));
         root.map(Path::to_owned)
     };
-    // When each job in a worktree was last at work. None means it still is.
     let mut users = HashMap::<PathBuf, Vec<(usize, Option<SystemTime>)>>::new();
     for (i, job) in jobs.iter().enumerate() {
         if let Some(root) = tree(job) {
@@ -193,8 +187,6 @@ pub(crate) fn refresh(jobs: &mut [JobState]) {
     for (i, job) in jobs.iter_mut().enumerate() {
         job.files.clear();
         if let Some(seen) = job.git.take() {
-            // Git can't say who changed a file. Credit a job only when no other
-            // job has worked in the same worktree since its log began.
             let since = job.log_created.filter(|start| {
                 tree(job)
                     .and_then(|root| users.get(&root))
@@ -246,8 +238,6 @@ pub(crate) fn refresh(jobs: &mut [JobState]) {
         }
     }
     for owners in groups.into_values() {
-        // Count physical copies separately so a third job in a linked
-        // worktree cannot downgrade two writers editing the same copy.
         let mut copies = HashMap::<&Path, (usize, usize)>::new();
         let mut count = 0;
         let mut writers = 0;

@@ -1,5 +1,3 @@
-// Only the interactive board uses this worker. One-shot snapshots still
-// synchronously finish their own poll before printing.
 use crate::{job::JobState, watch::Watcher};
 use std::{
     io,
@@ -60,7 +58,6 @@ impl Live {
         if let Some(old) = self.jobs.get_mut(*selected) {
             if let Some(i) = jobs.iter().position(|j| j.log_path == old.log_path) {
                 let new = &mut jobs[i];
-                // Preserve wrapped lines only while the underlying records agree.
                 let mut layout = old.layout.take();
                 layout.truncate(new.history.shared_prefix(&old.history));
                 new.layout.replace(layout);

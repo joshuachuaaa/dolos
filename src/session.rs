@@ -23,7 +23,6 @@ fn rollouts(root: PathBuf) -> impl Iterator<Item = PathBuf> {
         .flat_map(newest)
 }
 
-// Owned by the background worker. Resumes append to the same rollout.
 #[derive(Default)]
 pub(crate) struct Sessions {
     root: Option<PathBuf>,
@@ -38,8 +37,6 @@ impl Sessions {
             root,
             ..Self::default()
         };
-        // Use a single clock for the whole demo, including a command which
-        // started before the newest record in another job.
         if let Some(root) = sessions.root.clone().filter(|_| demo) {
             for path in rollouts(root) {
                 let mut session = Session::default();
@@ -137,8 +134,6 @@ impl Session {
             }
             _ => None,
         };
-        // Metadata can precede the first task. A later task starts a new
-        // turn even if the previous one finished without any items.
         let started = message == Some("task_started");
         if self
             .turns

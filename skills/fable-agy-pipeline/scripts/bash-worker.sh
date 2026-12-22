@@ -1,13 +1,3 @@
-# Sourced by launch-bash.sh and resume-bash.sh: workers whose only tool is bash, in the way of Microsoft's Freehand.
-#
-#   freehand   Freehand itself, on `freehand login` (a ChatGPT plan).
-#   claude     Claude Code cut down to the same design: a 200-word prompt, one tool and a usage line after each command.
-#              It signs in separately, in PIPELINE_CLAUDE_HOME, so the account is chosen on purpose.
-#
-# Neither asks before it runs a command. bubblewrap lets them write only in the worktree, their own folder, a private
-# /tmp and the folders in PIPELINE_WRITABLE. It does not limit what they read, the network, or sockets such as Docker's.
-
-# worker_defaults <brief or message>: without a config file, work on the repository the user is in.
 worker_defaults() {
   if [ -z "${PIPELINE_REPO:-}" ]; then
     PIPELINE_REPO=$(git rev-parse --show-toplevel 2>/dev/null) || {
@@ -22,7 +12,6 @@ worker_defaults() {
   export PIPELINE_REPO PIPELINE_LOGS PIPELINE_BRIEFS
 }
 
-# worker_ready <kind>: check the CLI and its sign-in, and set `state`, `model` and `effort`.
 worker_ready() {
   case $1 in
     freehand)
@@ -55,8 +44,6 @@ worker_ready() {
   fi
 }
 
-# Run a command with this worker's sign-in and nothing of the Claude session that may be calling. An API key would be
-# used before the plan and billed per token, so it is kept only when PIPELINE_CLAUDE_BILLING=api.
 claude_env() {
   local name unset=()
   for name in $(compgen -e); do
@@ -69,7 +56,6 @@ claude_env() {
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLAUDE_CODE_EAGER_FLUSH=1 BASH_MAX_TIMEOUT_MS=3600000 DISABLE_AUTOUPDATER=1 "$@"
 }
 
-# run_worker <kind> <job> <worktree> <session or ""> <prompt>, after worker_ready
 run_worker() {
   local kind=$1 job=$2 dir=$3 session=$4 prompt=$5 log=$PIPELINE_LOGS/$2.$1
   local box=() cmd=() path paths settings
@@ -78,7 +64,6 @@ run_worker() {
       --bind "$dir" "$dir" --bind "$state" "$state")
     IFS=: read -ra paths <<< "${PIPELINE_WRITABLE:-}"
     for path in "${paths[@]}"; do box+=(--bind "$path" "$path"); done
-    # A builder that could read the held-back checks could build to them. Make them unreadable, and don't say where they are.
     while IFS= read -r -d '' path; do box+=(--ro-bind /dev/null "$path"); done \
       < <(find "$PIPELINE_BRIEFS" -type f \( -name 'holdback*.md' -o -name 'held-*.md' \) -print0 2>/dev/null)
     for path in $(compgen -e PIPELINE_); do box+=(--unsetenv "$path"); done

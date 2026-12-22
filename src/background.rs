@@ -13,12 +13,10 @@ use std::sync::{
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-// Listing more than this would swamp the Files view. The count stays exact.
 const LISTED: usize = 5000;
 const GIT_LIMIT: Duration = Duration::from_millis(250);
 const WAIT_LIMIT: Duration = Duration::from_secs(2);
 
-// Dropping the request cancels queued work before it touches the filesystem.
 pub(crate) struct Request<T> {
     reply: Receiver<T>,
     _interest: Arc<()>,
@@ -28,7 +26,6 @@ type Work<S> = Box<dyn FnOnce(&mut S) + Send>;
 
 fn queue<S: 'static>(init: impl FnOnce() -> S + Send + 'static) -> Sender<Work<S>> {
     let (tx, rx) = channel::<Work<S>>();
-    // On spawn failure the receiver drops and requests report disconnection.
     let _ = thread::Builder::new().spawn(move || {
         let mut state = init();
         for work in rx {
@@ -56,7 +53,6 @@ fn request<S, T: Send + 'static>(
     }
 }
 
-/// Uncommitted files in a worktree, each with the time it last changed.
 #[derive(Clone, Default)]
 pub(crate) struct Changes {
     pub count: usize,
@@ -140,7 +136,6 @@ impl Background {
     }
 }
 
-// Share one wait budget across all jobs in a snapshot.
 fn receive<T>(
     pending: &mut Option<Request<T>>,
     wait: bool,
@@ -169,8 +164,6 @@ fn receive<T>(
     result.map(Some)
 }
 
-// A shell command leaves no path in the log, so date each file on disk. Unlike
-// mtime, ctime survives `cp -p` and `touch -d`. A deletion only marks its folder.
 fn dated(root: &Path, status: &[u8]) -> Changes {
     let mut records = status.split(|&b| b == 0).filter(|r| r.len() > 3);
     let mut files = Vec::new();
@@ -221,8 +214,6 @@ fn changed(cwd: &str) -> Option<Changes> {
         .spawn()
         .ok()?;
     let start = Instant::now();
-    // Drain even very large status output without blocking on a full pipe or
-    // a helper that holds stdout open. Kill the group and reap on any error.
     let result = (|| {
         let mut out = child.stdout.take()?;
         fcntl_setfl(&out, fcntl_getfl(&out).ok()? | OFlags::NONBLOCK).ok()?;
@@ -254,7 +245,6 @@ fn changed(cwd: &str) -> Option<Changes> {
         let _ = child.wait();
     }
     let status = result.flatten()?;
-    // Git prints paths from the top of the worktree, whatever folder it ran in.
     let root = Path::new(cwd)
         .canonicalize()
         .ok()

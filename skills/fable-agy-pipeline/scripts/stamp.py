@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""<worker's JSON events> | stamp.py <model> <effort> <cwd>
-
-Add what Dolos shows while a job runs: `at` (milliseconds) on every event, and the model, effort and folder on the
-first. Freehand's events have no clock and name the model only at the end; Claude's never name the effort. If the
-worker dies before its result, write one, so the job shows as stopped instead of stalled.
-"""
 import json
 import sys
 import time

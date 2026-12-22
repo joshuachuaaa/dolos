@@ -3,8 +3,6 @@ use std::{ops::Index, sync::Arc};
 
 const PAGE: usize = 128;
 
-// Published UI frames share history with the log reader. Appends and delayed
-// command completions copy only the affected page, never the entire transcript.
 #[derive(Clone, Default)]
 pub struct History {
     pages: Vec<Arc<Vec<HistoryEntry>>>,

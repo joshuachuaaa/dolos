@@ -204,7 +204,6 @@ fn run(args: Args) -> io::Result<()> {
         let frame = ui::render_to_string(&watcher.jobs, &view, now, w, h, args.ansi);
         return io::stdout().lock().write_all(frame.as_bytes());
     }
-    // A fixed viewport lets us validate resizes before ratatui allocates.
     let size = || {
         let (w, h) = crossterm::terminal::size()?;
         if !ui::fits(w, h) {

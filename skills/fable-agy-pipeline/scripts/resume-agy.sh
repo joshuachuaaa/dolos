@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# resume-agy.sh <job> <message.md>
-#
-# A follow-up round in the job's agy conversation (same model and mode). pack.py copies the message and what it names
-# into scratch/brief/task.md, replacing the previous task: put your answer first and the original brief below it.
-# The log is appended to <logs>/<job>.agy.jsonl.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null

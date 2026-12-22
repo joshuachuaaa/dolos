@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# launch-agy.sh [--prompt] <job> <brief.md> [<worktree>|-] [<base>] [resume]
-#
-# With --prompt it prepares the worktree and the brief, then prints the instructions for a Claude subagent instead of
-# running agy, and writes no log.
-#
-# Without a worktree argument (or with "-"), creates <worktrees>/<repo-name>-<job> from <base>
-# (default $PIPELINE_BASE, else main). The branch is <job> with an optional PIPELINE_BRANCH_PREFIX.
-# pack.py copies the brief and everything it names into <worktree>/scratch/
-# (agy cannot read outside its worktree). A fifth argument "resume" tells the worker that a previous worker's
-# uncommitted changes are already in the worktree.
-#
-# Writes <logs>/<job>.agy.jsonl (stream-json), <logs>/<job>.agy.err and <logs>/<job>.cwd (the worktree's path).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
@@ -24,7 +12,6 @@ prompt=
 [ "${1:-}" = --prompt ] && { prompt=1; shift; }
 [ $# -ge 2 ] || { echo "usage: launch-agy.sh [--prompt] <job> <brief.md> [<worktree>|-] [<base>] [resume]" >&2; exit 2; }
 job=$1 brief=$2 dir=${3:--} base=${4:-${PIPELINE_BASE:-main}} resume=${5:-}
-# A leading "-" would reach git as an option when the branch prefix is empty.
 case $job in *[!A-Za-z0-9._-]*|''|-*) echo "launch-agy: job names use letters, digits, . _ - only and do not start with -" >&2; exit 2;; esac
 
 if [ "$dir" = - ]; then
@@ -34,7 +21,6 @@ if [ "$dir" = - ]; then
   fi
 fi
 mkdir -p "$PIPELINE_LOGS" "$dir/scratch" || exit 1
-# Keep the brief and the worker's temporary files out of Git where the repository does not ignore scratch/ itself.
 [ -e "$dir/scratch/.gitignore" ] || echo '*' > "$dir/scratch/.gitignore"
 python3 "$here/pack.py" "$dir" "$brief" >&2 || exit 1
 [ -n "$prompt" ] || printf '%s\n' "$dir" > "$PIPELINE_LOGS/$job.cwd"
@@ -50,7 +36,6 @@ task="Your working directory is $dir, a git worktree on branch $branch. Work onl
 $note"
 report="Your final message is your report, as the task describes it."
 if [ -n "$prompt" ]; then
-  # A subagent's shell opens in its parent's folder, and again for every command.
   printf '%s\n' "${task}Your shell does not open in the worktree. Start every command with \`cd \"$dir\" &&\` and give file tools full paths inside it. Commit nothing. $report"
   exit 0
 fi

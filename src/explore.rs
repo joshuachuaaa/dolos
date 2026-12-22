@@ -113,7 +113,6 @@ fn ask(
     let output = child.stdout.take().unwrap();
     let writer = &mut *log;
     let (answer, finish, status) = thread::scope(|scope| {
-        // Read on a separate thread so a silent provider cannot block cancellation.
         let reader = scope.spawn(move || {
             writeln!(input, "{question}")?;
             drop(input);
@@ -132,7 +131,6 @@ fn ask(
     if !status.success() {
         return Err(io::Error::other(format!("OpenCode exited with {status}")));
     }
-    // Publish success only once the process has also exited cleanly.
     writeln!(log, "{finish}")?;
     Ok(answer)
 }
@@ -199,10 +197,7 @@ fn capture(log: &mut File, mut reader: impl BufRead, dir: &Path) -> io::Result<(
                 {
                     name = "list";
                 }
-                // Whitelist the identifying arguments. Both output and metadata
-                // can contain complete copies of the files OpenCode read.
                 let input = &state["input"];
-                // Map absolute snapshot operands back to the user's source folder.
                 let path = input["path"]
                     .as_str()
                     .or_else(|| input["filePath"].as_str())

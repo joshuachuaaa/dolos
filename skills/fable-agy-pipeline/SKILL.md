@@ -32,7 +32,8 @@ One worker you can trust comes before several at once. Add lines only while you 
 1. Read the config file named by `PIPELINE_ENV` (default `~/.config/fable-agy-pipeline/pipeline.env`; see
    `pipeline.env.example` beside this file). It names the repository, where worktrees go, the optional branch prefix,
    the base branch, the folder for briefs, the folder for worker logs, read-only folders a brief may point at
-   (designs, pictures), the architect, the worker and its backup, and a Claude subagent that may work beside them.
+   (designs, pictures), the guide to using the app, the architect, the worker and its backup, and a Claude subagent
+   that may work beside them.
 2. Open Dolos on the log folder in a terminal tab the user can see: `dolos "$PIPELINE_LOGS"`. If a Dolos tab is open
    on another folder, stop it and open this one.
 3. Read the build folders in `$PIPELINE_BRIEFS` (`build-<feature>/plan.md` and the stage briefs written so far) and
@@ -44,10 +45,12 @@ One worker you can trust comes before several at once. Add lines only while you 
    before anything is built. Ask it for `plan.md` when the build is new, then for each stage's brief, with a held-back
    file (`holdback-<stage>.md`) when the stage touches the database, permissions, money or deletion. Give it the plan,
    the approved pictures, the code paths, the form of the earlier briefs in the same folder, and the folders a brief
-   may name files from (`PIPELINE_BRIEFS`, `PIPELINE_SHARED_ROOTS`). Say that decisions are its own and will be
-   reported to the user. If its quota is out, use the fallback the user has allowed (for example another architect, or
-   a general-purpose subagent on another model at high effort); a network error is resumed, never replaced. Write a
-   brief yourself only when you run on the architect's model and the stage is one round that needs no held-back file.
+   may name files from (`PIPELINE_BRIEFS`, `PIPELINE_SHARED_ROOTS`). When `PIPELINE_VERIFY` names a guide to using the
+   app, give it that too, so that "Done means" is something a person would see. Say that decisions are its own and
+   will be reported to the user. If its quota is out, use the fallback the user has allowed (for example another
+   architect, or a general-purpose subagent on another model at high effort); a network error is resumed, never
+   replaced. Write a brief yourself only when you run on the architect's model and the stage is one round that needs
+   no held-back file.
 2. **Check the brief.** It must say what "Done means" in terms a command or a person can observe. Settle the names it
    marks "confirm" by reading the code. Search the tests for anything that pins what the stage changes, such as a
    list, a count or a limit: one the brief forgot stops every worker at the end. Append reviewer notes for anything
@@ -60,21 +63,23 @@ One worker you can trust comes before several at once. Add lines only while you 
    background and wait for the notification; do not poll. Keep at most as many jobs with heavy tests as the machine
    can run at once.
 4. **Review.** The report is a claim, not evidence. Read the diff, run the checks yourself, and where the stage
-   changes something a person or a program uses, use it: run the command, call the endpoint, open the screen. Check
-   that no existing assertion was removed or loosened and that every changed existing test changed for a reason the
-   brief allows. Commit with files staged by name (never `git add -A`), in the repository's commit style. If the
-   worker stopped on a stop condition, settle a question of fact yourself and send a design question to the architect,
-   which answers in `ruling-<stage>.md`. Put the answer in a message file and run `scripts/resume-bash.sh <worker>
-   <job> <message.md>`; the message replaces the worker's task, so append the original brief below your answer. When
-   two fix rounds fail the same check, stop fixing: write down what both assumed, test that, and take the answer to
-   the architect.
+   changes something a person or a program uses, use it: run the command, call the endpoint, open the screen the way
+   `PIPELINE_VERIFY` says, and keep the output or picture as evidence. When a change to a screen needs that guide and
+   there is none, write it first. Check that no existing assertion was removed or loosened and that every changed
+   existing test changed for a reason the brief allows. Commit with files staged by name (never `git add -A`), in the
+   repository's commit style. If the worker stopped on a stop condition, settle a question of fact yourself and send a
+   design question to the architect, which answers in `ruling-<stage>.md`. Put the answer in a message file and run
+   `scripts/resume-bash.sh <worker> <job> <message.md>`; the message replaces the worker's task, so append the
+   original brief below your answer. When two fix rounds fail the same check, stop fixing: write down what both
+   assumed, test that, and take the answer to the architect.
 5. **Independent check** (database, permission, money or deletion stages). Launch the backup worker from the committed
    stage (`launch-bash.sh <backup> <job>-held <held.md> - <commit>`): another vendor's model misses different things.
    Use a header saying another worker built it, tests go in new files only, a failure is a finding, and nothing is
    committed. The checker is never the agent that built the stage. Held-back files are never copied into a builder's
    worktree (`pack.py` refuses them). A finding goes back to the builder as a fix round; then rerun the held tests
-   yourself. If a held expectation is wrong by design, change it with a reviewer comment, never silently. The verdict
-   is passed, failed or not proven, and not proven is not a pass.
+   yourself. If a held expectation is wrong by design, change it and log why, never silently. The verdict is `passed`,
+   `failed` or `not proven`, and not proven is not a pass. Log it with `log.py <build folder> <stage> "held check"
+   <why> <commit> <verdict>`, naming the commit that was checked.
 6. **Land.** A verdict covers only the commit it ran on. Merge the base branch and the held-check branch into the stage
    branch, then:
    - where the repository numbers its migrations, renumber the stage's above the base branch's newest and grep for the
@@ -82,8 +87,10 @@ One worker you can trust comes before several at once. Add lines only while you 
    - regenerate generated files and refresh any counts, lists or size budgets the repository's checks pin. Take the
      value its own tool prints after the merge, within any stated limit, and check that the file actually changed;
    - run the repository's full checks once. A failure that only appears under load is rerun alone and must say
-     "passed" before you land. If anything but the merge itself changed the stage's code since its check, run the
-     held tests again. Never loosen a limit or skip a check to land; that is the user's decision;
+     "passed" before you land. Never loosen a limit or skip a check to land; that is the user's decision;
+   - run `scripts/landing.py <build folder> <stage> <worktree> <base branch>`. It refuses a stage that has held-back
+     checks but no `passed` verdict, or whose code changed after the check. Then run the held tests again and log the
+     new verdict; never land past a refusal;
    - land on the base branch: fast-forward it and push, or, where it is protected, push the stage branch, open a
      merge request into it and merge when its pipeline is green; then update any feature list the project keeps.
 7. **Log it.** `scripts/log.py <build folder> <stage> <what> <why> <evidence> <result>` adds a row to `decisions.tsv`
