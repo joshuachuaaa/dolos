@@ -4,7 +4,7 @@ import sys
 import time
 
 model, effort, cwd = sys.argv[1:4]
-finished = False
+finished = agy = False
 
 
 def write(event):
@@ -20,8 +20,12 @@ for line in sys.stdin:
         continue
     if event.get("type") == "session" or event.get("subtype") == "init":
         event.update(model=model, effort=effort, cwd=cwd)
-    finished = event.get("type") == "result"
+    agy = "event" in event
+    finished = "result" in (event.get("type"), event.get("event"))
     write(event)
 if not finished:
     reason = "The worker stopped without a result (see the .err file)"
-    write({"type": "result", "status": "error", "summary": reason, "is_error": True, "result": reason})
+    if agy:
+        write({"event": "result", "result": {"status": "ERROR", "response": reason}})
+    else:
+        write({"type": "result", "status": "error", "summary": reason, "is_error": True, "result": reason})

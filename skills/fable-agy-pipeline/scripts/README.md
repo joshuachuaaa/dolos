@@ -5,10 +5,9 @@ from `pipeline.env` (see [`pipeline.env.example`](../pipeline.env.example)) or t
 
 | Script | Run it as | What it does |
 | --- | --- | --- |
-| `launch-bash.sh` | `<freehand\|claude> <job> <brief.md> [<worktree>\|-] [<base>] [resume]` | Starts a bash-only worker on a brief. Without a `pipeline.env` it works on the repository you are in, from its current commit. |
-| `resume-bash.sh` | `<freehand\|claude> <job> <message.md>` | A follow-up in the same session. |
-| `launch-agy.sh` | `[--prompt] <job> <brief.md> [<worktree>\|-] [<base>] [resume]` | The same for agy. With `--prompt` it only prepares the worktree and prints the instructions for a Claude subagent. |
-| `resume-agy.sh` | `<job> <message.md>` | A follow-up in the same agy conversation. |
+| `launch-bash.sh` | `<claude\|freehand\|agy> <job> <brief.md> [<worktree>\|-] [<base>] [resume]` | Starts a bash-only worker on a brief. Without a `pipeline.env` it works on the repository you are in, from its current commit. |
+| `resume-bash.sh` | `<claude\|freehand\|agy> <job> <message.md>` | A follow-up in the same session. |
+| `prepare.sh` | `<job> <brief.md> [<worktree>\|-] [<base>] [resume]` | Prepares the worktree and prints the instructions for a Claude subagent. `launch-bash.sh` calls it. |
 | `log.py` | `<build folder> <stage> <what> <why> <evidence> <result>` | Adds a row to the build's `decisions.tsv`. Rows are never edited: a wrong one gets a new row that says so. |
 | `landing.py` | `<build folder> <stage> <worktree> <base branch>` | Refuses to land a stage that has held-back checks but no `passed` verdict, or whose code changed after the check. Merging the base branch does not count as a change. |
 | `pack.py` | `<worktree> <brief.md>` | Copies the brief and every file it names into the worktree's `scratch/`, and warns about what the worker would trip over. The launch scripts call it. |
@@ -32,7 +31,7 @@ from `pipeline.env` (see [`pipeline.env.example`](../pipeline.env.example)) or t
   new test files. Then run `launch-bash.sh <checker> <job>-held <that brief> - <commit>`.
 - **Its verdict** is `passed`, `failed` or `not proven`. Record it with
   `log.py <build folder> <n> "held check" <why> <commit that was checked> <verdict>`; `landing.py` reads that row.
-- **A Claude subagent** can stand in for a worker: `launch-agy.sh --prompt`, with the usual arguments, prepares the
+- **A Claude subagent** can stand in for a worker: `prepare.sh`, with the usual arguments, makes the
   worktree and prints the instructions to give it, word for word. Dolos does not show subagents, and nothing stops one
   reading outside its worktree, so never tell a builder where the build's folder is.
 
@@ -49,6 +48,7 @@ from `pipeline.env` (see [`pipeline.env.example`](../pipeline.env.example)) or t
 - The shell reads these scripts as they run, so do not edit them while jobs are running.
 - agy can end its run while a background command is still going, before its report. Read what it finished, and run the
   rest of the tests yourself.
+- agy cannot show its model a picture through a command. Give work that depends on one to another worker.
 - A command that writes outside the worktree, such as to a build cache, fails until `PIPELINE_WRITABLE` names the
   folder.
 
@@ -59,6 +59,10 @@ from `pipeline.env` (see [`pipeline.env.example`](../pipeline.env.example)) or t
   such as Docker's.
 - **Held-back checks are unreadable to workers,** and the worker is not told where they are. A builder that could read
   them could build to them.
+- **The agy worker is a custom agent,** `agy-agent.md`, which the launcher copies to `~/.gemini/config/agents/`. It has
+  agy's shell and the short prompt; agy adds `manage_task`, for commands in the background. Its shell moves a command to
+  the background after ten seconds, so its prompt says how to wait: a model that is not told keeps thinking until the
+  command ends. `--no-server` keeps its commands inside the sandbox.
 - **The Claude worker has its own sign-in,** and the calling session's settings are removed from its environment. An API
   key would be used before the plan and billed per token, so it is dropped unless `PIPELINE_CLAUDE_BILLING=api`.
 - **The usage line** after each Claude command copies Freehand's meter. Its cost is the list price; a plan is not

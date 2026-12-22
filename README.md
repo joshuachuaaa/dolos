@@ -267,10 +267,12 @@ repository and needs no settings file. Choose a worker:
 | --- | --- | --- | --- |
 | `freehand` | Freehand itself, on GPT-6.3 Astra | [Freehand](https://github.com/microsoft/FreeHand#install) | `freehand login` for a ChatGPT plan |
 | `claude` | Claude Code cut down to the same design, on Claude Opus 5.6 | [Claude Code](https://code.claude.com/docs) 2.1.354 or later | `CLAUDE_CONFIG_DIR=~/.config/dolos-claude claude auth login` for a Claude plan |
+| `agy` | Google's Antigravity CLI cut down to the same design, on Gemini Neon | [Antigravity CLI](https://antigravity.google/docs) | `agy login` for a Google plan |
 
-Both also need Linux, Python 3 and [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`). In a ChatGPT
+All three also need Linux, Python 3 and [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`). In a ChatGPT
 Business workspace, an organization admin must first allow plan use for open source apps in the OpenAI admin console.
-The Claude worker has its own sign-in so that it never picks up an account or an API key by accident.
+The Claude worker has its own sign-in so that it never picks up an account or an API key by accident. agy cannot show its
+model a picture this way, so give work that depends on one to another worker.
 
 Write the task in a file, with a line that says what "Done means", then run this inside your repository:
 
@@ -283,7 +285,7 @@ the job, and leaves the changes uncommitted for you to review. To send a follow-
 `resume-bash.sh claude fix-login <message file>`. The [scripts guide](skills/fable-agy-pipeline/scripts/README.md) lists
 every script and why it works the way it does.
 
-Neither worker asks before it runs a command. The sandbox lets it write only in the worktree, its own folder and a
+No worker asks before it runs a command. The sandbox lets it write only in the worktree, its own folder and a
 private `/tmp`. It can still read your files and use the network, so give it work you trust.
 
 To change the model, effort, branch prefix or folders, or to let commands write to a build cache, copy
@@ -296,19 +298,20 @@ what to achieve and what the limits are, and leaves the how to the model:
 
 - An architect on Opus 5.6, whose one tool is also `bash`, plans and designs. For a small build the main session may do
   that itself.
-- A Claude worker with one tool builds in its own git worktree. Dolos shows its log.
+- A worker with one tool, on the model you choose, builds in its own git worktree. Dolos shows its log.
 - The main session reviews the work and lands it.
-- Work on a database, permissions, money or deletion gets hidden checks, which Freehand, on another vendor's model, runs.
-  A script refuses to land a stage whose hidden checks have not passed.
+- Work on a database, permissions, money or deletion gets hidden checks, which a worker on another model runs. A
+  script refuses to land a stage whose hidden checks have not passed.
 - Each build keeps a `decisions.tsv` that you can audit.
 
 To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/` and its `agents/opus-architect.md` to
 `~/.claude/agents/`, copy `pipeline.env.example` to `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then
-type `/fable-agy-pipeline` in Claude Code. The skill opens Dolos on the folder named by `PIPELINE_LOGS`. Set up the
-two workers as described above.
+type `/fable-agy-pipeline` in Claude Code. The skill opens Dolos on the folder named by `PIPELINE_LOGS`. Set up two
+workers as described above.
 
 `PIPELINE_WORKER` (default `claude`) builds, and `PIPELINE_BACKUP_WORKER` (default `freehand`) checks its risky stages
-and stands in when it cannot run. Either can also be `agy`, Google's Antigravity CLI. To use the workers' prompt and
+and stands in when it cannot run. Either can be `claude`, `freehand` or `agy`; choose two on different models. You can
+also name a worker for one build when you ask for it. To use the workers' prompt and
 one tool in a Claude Code subagent, copy `agents/opus-bash.md` to `~/.claude/agents/` too.
 
 Two more settings choose the Claude agents by name:

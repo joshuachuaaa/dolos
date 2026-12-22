@@ -253,6 +253,9 @@ printf '%s\n' "$@" > "$OUT/args"
 echo 'activity' >&2
 [ -n "$DIES" ] && exit 3
 case $0 in
+  *agy) echo '{"event":"init","conversation_id":"session-7","init":{"model":"gemini-4-neon-xhigh"}}'
+    echo '{"event":"result","result":{"conversation_id":"session-7","status":"SUCCESS","response":"ok"}}'
+    exit;;
   *claude) echo '{"type":"system","subtype":"init","session_id":"session-7","model":"claude-opus-5-6"}';;
   *) echo '{"type":"session","id":"session-7"}';;
 esac
@@ -273,6 +276,7 @@ fn script(root: &Path, name: &str, kind: &str, set: &[(&str, &str)]) -> Output {
         .env("PIPELINE_SANDBOX", "off")
         .env("PIPELINE_CLAUDE_HOME", root.join("claude home"))
         .env("FREEHAND_HOME", root.join("state"))
+        .env("HOME", root)
         .env("OUT", root)
         .env("PATH", format!("{}:/usr/bin:/bin", root.display()));
     for name in [
@@ -317,6 +321,7 @@ fn setup(root: &Path) {
     fs::write(root.join("task.md"), "Local test").unwrap();
     install(&root.join("freehand"), STUB);
     install(&root.join("claude"), STUB);
+    install(&root.join("agy"), STUB);
 }
 
 #[test]
@@ -449,6 +454,36 @@ fn the_claude_worker_has_one_tool_and_its_own_sign_in() {
     let result = script(root, "launch", "claude", &[("SIGNED_OUT", "1")]);
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("claude auth login"));
+}
+
+#[test]
+fn the_agy_worker_has_one_tool_and_the_same_launcher() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    setup(root);
+    let seen = |name: &str| fs::read_to_string(root.join(name)).unwrap();
+    let result = script(root, "launch", "agy", &[]);
+    assert!(result.status.success(), "{result:?}");
+    let args = seen("args");
+    assert!(
+        args.starts_with("--no-server\n--agent\ndolos-bash\n-p\n"),
+        "{args}"
+    );
+    assert!(args.contains("\n--model\ngemini-4-neon-xhigh\n"), "{args}");
+    assert!(!args.contains("in the foreground"), "{args}");
+    assert_eq!(
+        seen(".gemini/config/agents/dolos-bash.md"),
+        include_str!("../skills/fable-agy-pipeline/agy-agent.md")
+    );
+    let result = script(root, "resume", "agy", &[]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(seen("args").contains("\n--conversation\nsession-7\n-p\n"));
+    let mut watcher = Watcher::new(vec![root.into()], true);
+    watcher.poll(SystemTime::now(), &mut 0).unwrap();
+    assert_eq!(
+        (watcher.jobs[0].run_count, watcher.jobs[0].stop_reason()),
+        (2, None)
+    );
 }
 
 #[test]

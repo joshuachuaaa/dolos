@@ -1,4 +1,4 @@
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 fn setup(root: &Path) {
     let repo = root.join("work tree");
@@ -12,17 +12,6 @@ fn setup(root: &Path) {
     );
     let brief = root.join("task.md");
     fs::write(&brief, "Local test").unwrap();
-    let stub = root.join("agy");
-    fs::write(
-        &stub,
-        r#"#!/bin/sh
-echo '{"conversation_id":"local","event":"init"}'
-echo "worker stderr" >&2
-exit "$TEST_STATUS"
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 fn commit(root: &Path) {
@@ -44,10 +33,10 @@ fn commit(root: &Path) {
     assert!(commit.status.success(), "{commit:?}");
 }
 
-fn worker(root: &Path, action: &str, args: &[&str]) -> Command {
+fn prepare(root: &Path, job: &str) -> Command {
     let mut cmd = Command::new("bash");
-    cmd.arg(format!("skills/fable-agy-pipeline/scripts/{action}-agy.sh"))
-        .args(args)
+    cmd.arg("skills/fable-agy-pipeline/scripts/prepare.sh")
+        .arg(job)
         .arg(root.join("task.md"))
         .env("PIPELINE_ENV", root.join("pipeline.env"))
         .env("PIPELINE_REPO", root.join("work tree"))
@@ -55,43 +44,8 @@ fn worker(root: &Path, action: &str, args: &[&str]) -> Command {
         .env("PIPELINE_BASE", "main")
         .env_remove("PIPELINE_BRANCH_PREFIX")
         .env("PIPELINE_LOGS", root)
-        .env("PIPELINE_BRIEFS", root)
-        .env("TEST_STATUS", "0")
-        .env(
-            "PATH",
-            format!("{}:{}", root.display(), std::env::var("PATH").unwrap()),
-        );
+        .env("PIPELINE_BRIEFS", root);
     cmd
-}
-
-#[test]
-fn launch_and_resume_propagate_the_worker_exit_status() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-    setup(root);
-    for status in [37, 0] {
-        for action in ["launch", "resume"] {
-            let mut cmd = worker(root, action, &["demo"]);
-            cmd.env("TEST_STATUS", status.to_string());
-            if action == "launch" {
-                cmd.arg(root.join("work tree"));
-            }
-            let result = cmd.output().unwrap();
-            assert_eq!(result.status.code(), Some(status), "{action} {result:?}");
-            assert!(String::from_utf8_lossy(&result.stdout).contains(&format!("exit {status}")));
-        }
-        assert_eq!(
-            fs::read_to_string(root.join("demo.agy.err")).unwrap(),
-            "worker stderr\n".repeat(2)
-        );
-        assert_eq!(
-            fs::read_to_string(root.join("demo.agy.jsonl"))
-                .unwrap()
-                .lines()
-                .count(),
-            2
-        );
-    }
 }
 
 #[test]
@@ -111,8 +65,8 @@ fn new_worktrees_use_the_job_name_unless_a_prefix_is_configured() {
         ("custom", "PIPELINE_BRANCH_PREFIX=team/", "team/custom"),
     ] {
         fs::write(root.join("pipeline.env"), setting).unwrap();
-        let launch = worker(root, "launch", &[job]).output().unwrap();
-        assert!(launch.status.success(), "{launch:?}");
+        let made = prepare(root, job).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
         let branch = Command::new("git")
             .current_dir(root.join(format!("work tree-{job}")))
             .args(["branch", "--show-current"])
@@ -124,7 +78,7 @@ fn new_worktrees_use_the_job_name_unless_a_prefix_is_configured() {
 }
 
 #[test]
-fn a_subagent_prompt_prepares_the_worktree_without_running_agy() {
+fn preparing_makes_the_worktree_and_prints_a_subagents_instructions() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     setup(root);
@@ -132,7 +86,7 @@ fn a_subagent_prompt_prepares_the_worktree_without_running_agy() {
     let worktree = root.join("work tree-demo");
     let shell = format!("cd \"{}\" &&", worktree.display());
     for takeover in [false, true] {
-        let mut cmd = worker(root, "launch", &["--prompt", "demo"]);
+        let mut cmd = prepare(root, "demo");
         if takeover {
             cmd.args(["-", "main", "resume"]);
         }
@@ -148,9 +102,7 @@ fn a_subagent_prompt_prepares_the_worktree_without_running_agy() {
             "Local test"
         );
     }
-    for file in ["demo.agy.jsonl", "demo.agy.err", "demo.cwd"] {
-        assert!(!root.join(file).exists(), "{file}");
-    }
+    assert!(!root.join("demo.cwd").exists());
 }
 
 #[test]
@@ -165,6 +117,8 @@ fn every_agent_that_ships_has_bash_and_nothing_else() {
     }
     let worker = fs::read_to_string(skill.join("scripts/bash-worker.sh")).unwrap();
     assert!(worker.contains("--tools Bash --allowedTools Bash "));
+    let agy = fs::read_to_string(skill.join("agy-agent.md")).unwrap();
+    assert!(agy.contains("\ntools:\n  - run_command\nexcludeDefaultComponents: true\n"));
 }
 
 #[test]

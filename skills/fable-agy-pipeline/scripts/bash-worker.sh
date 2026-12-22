@@ -13,6 +13,7 @@ worker_defaults() {
 }
 
 worker_ready() {
+  foreground=" Run every command in the foreground."
   case $1 in
     freehand)
       state=${FREEHAND_HOME:-$HOME/.freehand}
@@ -20,12 +21,16 @@ worker_ready() {
     claude)
       state=${PIPELINE_CLAUDE_HOME:-$HOME/.config/dolos-claude}
       model=${PIPELINE_CLAUDE_MODEL:-claude-opus-5-6} effort=${PIPELINE_CLAUDE_EFFORT:-xhigh};;
-    *) echo "bash worker: choose freehand or claude, not '$1'" >&2; return 2;;
+    agy)
+      state=$HOME/.gemini
+      model=${PIPELINE_AGY_MODEL:-gemini-4-neon-xhigh} effort= foreground=;;
+    *) echo "bash worker: choose claude, freehand or agy, not '$1'" >&2; return 2;;
   esac
   command -v "$1" >/dev/null || {
     case $1 in
       freehand) echo "bash worker: install Freehand first: https://github.com/microsoft/FreeHand#install" >&2;;
       claude) echo "bash worker: install Claude Code first: https://code.claude.com/docs" >&2;;
+      agy) echo "bash worker: install the Antigravity CLI first: https://antigravity.google/docs" >&2;;
     esac
     return 2
   }
@@ -71,6 +76,10 @@ run_worker() {
   fi
   if [ "$kind" = freehand ]; then
     cmd=("${box[@]}" freehand ${session:+--resume "$session"} -p "$prompt" --json --model "$model" --effort "$effort")
+  elif [ "$kind" = agy ]; then
+    mkdir -p "$state/config/agents" && cp "$here/../agy-agent.md" "$state/config/agents/dolos-bash.md" || return 1
+    cmd=("${box[@]}" agy --no-server --agent dolos-bash ${session:+--conversation "$session"} -p "$prompt" --model "$model"
+      --mode auto --dangerously-skip-permissions --disable-slash-commands --output-format stream-json)
   else
     settings=$(python3 -c 'import json, shlex, sys
 hook = [{"hooks": [{"type": "command", "command": "python3 " + shlex.quote(sys.argv[1])}]}]

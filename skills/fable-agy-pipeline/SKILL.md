@@ -1,6 +1,6 @@
 ---
 name: fable-agy-pipeline
-description: Build a planned feature with an Opus 5.6 architect planning and designing, bash-only Claude workers building (Freehand as backup and checker), Dolos watching and the main session reviewing and landing. Use only when the user types /fable-agy-pipeline or asks for this pipeline by name.
+description: Build a planned feature with an Opus 5.6 architect planning and designing, bash-only workers building and checking on the models the user chooses (Claude, GPT or Gemini), Dolos watching and the main session reviewing and landing. Use only when the user types /fable-agy-pipeline or asks for this pipeline by name.
 ---
 
 # Build with an architect, a builder and a checker
@@ -22,15 +22,15 @@ reading the code.
 - Work on a database, permissions, money or deletion lands only after a different model has passed checks its builder
   never saw, and `landing.py` agrees.
 - Never weaken a test, a limit or a check to get through.
-- Use the models and accounts the settings name, and leave the sandbox on.
+- Use the models and accounts the settings name, unless the user names others for this build, and leave the sandbox on.
 
 **What you have**
 
 - The settings in `~/.config/fable-agy-pipeline/pipeline.env`, or the file `PIPELINE_ENV` names: the repository, the
   folders, who fills each role, and the guide to using the app.
 - An architect, the subagent `PIPELINE_ARCHITECT` names. It plans, designs, and writes the briefs and the hidden checks.
-- A builder and a checker, `PIPELINE_WORKER` and `PIPELINE_BACKUP_WORKER`. Each starts fresh in its own worktree, sees
-  only its brief and the repository, and cannot ask you anything.
+- A builder and a checker, `PIPELINE_WORKER` and `PIPELINE_BACKUP_WORKER`: Claude, Freehand or agy. Each has only bash,
+  starts fresh in its own worktree, sees only its brief and the repository, and cannot ask you anything.
 - Dolos, which shows the user every worker: `dolos "$PIPELINE_LOGS"`, in a terminal tab they can see.
 - `decisions.tsv` in the build's folder, where the user can audit the build.
 - [The scripts guide](scripts/README.md): how to run all of this, the file names the scripts expect, and the traps that
