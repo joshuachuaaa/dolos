@@ -259,9 +259,9 @@ The demo uses synthetic logs and bundled sessions. It runs without an agent acco
 
 ## Bash-only workers
 
-`skills/fable-agy-pipeline/scripts/launch-bash.sh` gives a task to a worker with a prompt of about 200 words and one
-tool, `bash`, in the way of Microsoft's [Freehand](https://github.com/microsoft/FreeHand). It works in any Git
-repository and needs no settings file. Choose a worker:
+`skills/dolos/scripts/launch-bash.sh` gives a task to a worker with a prompt of about 200 words and one tool, `bash`,
+in the way of Microsoft's [Freehand](https://github.com/microsoft/FreeHand). It works in any Git repository and needs
+no settings file. Choose a worker:
 
 | Worker | Runs | Install | Sign in once |
 | --- | --- | --- | --- |
@@ -277,24 +277,24 @@ its model a picture this way, so give work that depends on one to another worker
 Write the task in a file, with a line that says what "Done means", then run this inside your repository:
 
 ```sh
-/path/to/dolos/skills/fable-agy-pipeline/scripts/launch-bash.sh claude fix-login ~/tasks/fix-login.md
+/path/to/dolos/skills/dolos/scripts/launch-bash.sh claude fix-login ~/tasks/fix-login.md
 ```
 
 It creates a worktree and a branch named `fix-login` from your current commit, prints the `dolos` command that shows
 the job, and leaves the changes uncommitted for you to review. To send a follow-up in the same session, run
-`resume-bash.sh claude fix-login <message file>`. The [scripts guide](skills/fable-agy-pipeline/scripts/README.md)
-lists every script and why it works the way it does.
+`resume-bash.sh claude fix-login <message file>`. The [scripts guide](skills/dolos/scripts/README.md) lists every
+script and why it works the way it does.
 
 No worker asks before it runs a command. The sandbox lets it write only in the worktree, its own folder and a private
 `/tmp`. It can still read your files and use the network, so give it work you trust.
 
 To change the model, effort, branch prefix or folders, or to let commands write to a build cache, copy
-`pipeline.env.example` to `~/.config/fable-agy-pipeline/pipeline.env` and edit it.
+`pipeline.env.example` to `~/.config/dolos/pipeline.env` and edit it.
 
-## Skill: fable-agy-pipeline
+## Build with /dolos
 
-`skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch. It tells the main session
-what to achieve and what the limits are, and leaves the how to the model:
+`/dolos` is a Claude Code skill, in `skills/dolos/`, for the workflow Dolos was built to watch. It tells the main
+session what to achieve and what the limits are, and leaves the how to the model:
 
 - An architect on Opus 5.6, whose one tool is also `bash`, plans and designs. For a small build the main session may do
   that itself.
@@ -304,10 +304,9 @@ what to achieve and what the limits are, and leaves the how to the model:
   refuses to land a stage whose hidden checks have not passed.
 - Each build keeps a `decisions.tsv` that you can audit.
 
-To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/` and its `agents/opus-architect.md` to
-`~/.claude/agents/`, copy `pipeline.env.example` to `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then
-type `/fable-agy-pipeline` in Claude Code. The skill opens Dolos on the folder named by `PIPELINE_LOGS`. Set up two
-workers as described above.
+To install it, copy the folder to `~/.claude/skills/dolos/` and its `agents/opus-architect.md` to `~/.claude/agents/`,
+copy `pipeline.env.example` to `~/.config/dolos/pipeline.env` and fill it in, then type `/dolos` in Claude Code. The
+skill opens Dolos on the folder named by `PIPELINE_LOGS`. Set up two workers as described above.
 
 `PIPELINE_WORKER` (default `claude`) builds, and `PIPELINE_BACKUP_WORKER` (default `freehand`) checks its risky stages
 and stands in when it cannot run. Either can be `claude`, `freehand` or `agy`; choose two on different models. You can
@@ -317,13 +316,13 @@ subagent, copy `agents/opus-bash.md` to `~/.claude/agents/` too.
 Two more settings choose the Claude agents by name:
 
 - `PIPELINE_ARCHITECT` designs and plans. The default, `opus-architect`, runs on Claude Opus 5.6 at `xhigh` effort and
-  needs Claude Code 2.1.354 or later. To design with another model, such as Fable, copy `opus-architect.md`, change its
+  needs Claude Code 2.1.354 or later. To design with another model, copy `opus-architect.md`, change its
   `name` and `model`, and set the new name here.
 - `PIPELINE_SUBAGENT` may also build, check or read, beside the workers. It is empty by default. Dolos does not
   show Claude subagents; follow them in Claude Code's task list.
 
-Worker branches use the job's name, after `PIPELINE_BRANCH_PREFIX` if you set one. The
-[scripts guide](skills/fable-agy-pipeline/scripts/README.md) covers the commands, the files and the known traps.
+Worker branches use the job's name, after `PIPELINE_BRANCH_PREFIX` if you set one. The [scripts
+guide](skills/dolos/scripts/README.md) covers the commands, the files and the known traps.
 
 To update a copied installation, copy the folder and the agent files again, and add any new settings from
 `pipeline.env.example` to your `pipeline.env`.

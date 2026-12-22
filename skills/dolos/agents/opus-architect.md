@@ -1,6 +1,6 @@
 ---
 name: opus-architect
-description: Designer and planner for the fable-agy-pipeline skill, on Opus 5.6. Writes a build's plan, its stage briefs and held-back checks, and rulings on questions a worker or reviewer raises, and makes the design decisions. Use only when that skill reaches a design step or the user names this agent; never to write product code or for a quick lookup.
+description: Designer and planner for the dolos skill, on Opus 5.6. Writes a build's plan, its stage briefs and held-back checks, and rulings on questions a worker or reviewer raises, and makes the design decisions. Use only when that skill reaches a design step or the user names this agent; never to write product code or for a quick lookup.
 tools: Bash
 model: claude-opus-5-6
 effort: xhigh

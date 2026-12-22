@@ -35,7 +35,7 @@ fn commit(root: &Path) {
 
 fn prepare(root: &Path, job: &str) -> Command {
     let mut cmd = Command::new("bash");
-    cmd.arg("skills/fable-agy-pipeline/scripts/prepare.sh")
+    cmd.arg("skills/dolos/scripts/prepare.sh")
         .arg(job)
         .arg(root.join("task.md"))
         .env("PIPELINE_ENV", root.join("pipeline.env"))
@@ -55,7 +55,7 @@ fn new_worktrees_use_the_job_name_unless_a_prefix_is_configured() {
     setup(root);
     commit(root);
 
-    let example = include_str!("../skills/fable-agy-pipeline/pipeline.env.example")
+    let example = include_str!("../skills/dolos/pipeline.env.example")
         .lines()
         .find(|line| line.starts_with("PIPELINE_BRANCH_PREFIX="))
         .unwrap();
@@ -107,7 +107,7 @@ fn preparing_makes_the_worktree_and_prints_a_subagents_instructions() {
 
 #[test]
 fn every_agent_that_ships_has_bash_and_nothing_else() {
-    let skill = Path::new("skills/fable-agy-pipeline");
+    let skill = Path::new("skills/dolos");
     for entry in fs::read_dir(skill.join("agents")).unwrap() {
         let path = entry.unwrap().path();
         let agent = fs::read_to_string(&path).unwrap();
@@ -123,7 +123,7 @@ fn every_agent_that_ships_has_bash_and_nothing_else() {
 
 #[test]
 fn the_example_architect_ships_with_the_skill_and_pins_its_model() {
-    let skill = Path::new("skills/fable-agy-pipeline");
+    let skill = Path::new("skills/dolos");
     let example = fs::read_to_string(skill.join("pipeline.env.example")).unwrap();
     let architect = example
         .lines()

@@ -265,7 +265,7 @@ echo '{"type":"result","status":"done","summary":"ok","subtype":"success","is_er
 
 fn script(root: &Path, name: &str, kind: &str, set: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new("bash");
-    cmd.arg(format!("skills/fable-agy-pipeline/scripts/{name}-bash.sh"))
+    cmd.arg(format!("skills/dolos/scripts/{name}-bash.sh"))
         .arg(kind)
         .arg("demo")
         .arg(root.join("task.md"))
@@ -473,7 +473,7 @@ fn the_agy_worker_has_one_tool_and_the_same_launcher() {
     assert!(!args.contains("in the foreground"), "{args}");
     assert_eq!(
         seen(".gemini/config/agents/dolos-bash.md"),
-        include_str!("../skills/fable-agy-pipeline/workers/agy.md")
+        include_str!("../skills/dolos/workers/agy.md")
     );
     let result = script(root, "resume", "agy", &[]);
     assert!(result.status.success(), "{result:?}");
@@ -505,7 +505,7 @@ fn the_meter_counts_each_reply_once() {
     ];
     fs::write(&log, lines.join("\n")).unwrap();
     let mut meter = Command::new("python3")
-        .arg("skills/fable-agy-pipeline/scripts/meter.py")
+        .arg("skills/dolos/scripts/meter.py")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -529,7 +529,7 @@ fn without_a_config_the_launcher_uses_the_repository_it_is_run_in() {
     let repo = root.join("work tree");
     let here = std::env::current_dir().unwrap();
     let run = |action: &str, dir: &Path, signed_out: &str| {
-        let scripts = here.join("skills/fable-agy-pipeline/scripts");
+        let scripts = here.join("skills/dolos/scripts");
         Command::new("bash")
             .arg(scripts.join(format!("{action}-bash.sh")))
             .args(["freehand", "demo", "../task.md"])
@@ -591,7 +591,7 @@ fn packing_warns_about_what_would_stop_a_worker() {
     let pack = |brief: String| {
         fs::write(briefs.join("stage-1.md"), brief).unwrap();
         let output = Command::new("python3")
-            .arg("skills/fable-agy-pipeline/scripts/pack.py")
+            .arg("skills/dolos/scripts/pack.py")
             .args([&root.join("tree"), &briefs.join("stage-1.md")])
             .env("PIPELINE_ENV", "/dev/null")
             .env("PIPELINE_BRIEFS", &briefs)
@@ -620,7 +620,7 @@ fn the_decision_log_only_grows() {
     let temp = tempfile::tempdir().unwrap();
     let log = |cells: &[&str]| {
         Command::new("python3")
-            .arg("skills/fable-agy-pipeline/scripts/log.py")
+            .arg("skills/dolos/scripts/log.py")
             .arg(temp.path())
             .args(cells)
             .output()
@@ -668,7 +668,7 @@ fn the_decision_log_only_grows() {
 
 #[test]
 fn the_example_config_builds_with_claude_and_checks_with_another_vendor() {
-    let example = include_str!("../skills/fable-agy-pipeline/pipeline.env.example");
+    let example = include_str!("../skills/dolos/pipeline.env.example");
     for line in [
         "PIPELINE_ARCHITECT=opus-architect",
         "PIPELINE_WORKER=claude",
@@ -676,7 +676,7 @@ fn the_example_config_builds_with_claude_and_checks_with_another_vendor() {
     ] {
         assert!(example.lines().any(|l| l == line), "{line}");
     }
-    let architect = include_str!("../skills/fable-agy-pipeline/agents/opus-architect.md");
+    let architect = include_str!("../skills/dolos/agents/opus-architect.md");
     assert!(architect.contains("\nmodel: claude-opus-5-6\n"));
 }
 
@@ -743,7 +743,7 @@ fn a_stage_lands_only_with_a_verdict_on_the_code_it_lands() {
     };
     let script = |name: &str, args: &[&str]| {
         let output = Command::new("python3")
-            .arg(format!("skills/fable-agy-pipeline/scripts/{name}"))
+            .arg(format!("skills/dolos/scripts/{name}"))
             .args(args)
             .output()
             .unwrap();

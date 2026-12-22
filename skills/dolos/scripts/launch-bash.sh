@@ -2,7 +2,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
-[ -f "${PIPELINE_ENV:-$HOME/.config/fable-agy-pipeline/pipeline.env}" ] && . "${PIPELINE_ENV:-$HOME/.config/fable-agy-pipeline/pipeline.env}"
+[ -f "${PIPELINE_ENV:-$HOME/.config/dolos/pipeline.env}" ] && . "${PIPELINE_ENV:-$HOME/.config/dolos/pipeline.env}"
 # shellcheck source=bash-worker.sh
 . "$here/bash-worker.sh"
 

@@ -1,6 +1,6 @@
 ---
 name: opus-bash
-description: Builder with one tool, Bash, and a short prompt in the style of Microsoft's Freehand, on Opus 5.6 at xhigh effort. Builds one stage from a written brief in its own worktree. Use only when the user or the fable-agy-pipeline skill names it; never for questions, design or review.
+description: Builder with one tool, Bash, and a short prompt in the style of Microsoft's Freehand, on Opus 5.6 at xhigh effort. Builds one stage from a written brief in its own worktree. Use only when the user or the dolos skill names it; never for questions, design or review.
 tools: Bash
 model: claude-opus-5-6
 effort: xhigh

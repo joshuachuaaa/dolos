@@ -1,6 +1,6 @@
 ---
-name: fable-agy-pipeline
-description: Build a planned feature with an Opus 5.6 architect planning and designing, bash-only workers building and checking on the models the user chooses (Claude, GPT or Gemini), Dolos watching and the main session reviewing and landing. Use only when the user types /fable-agy-pipeline or asks for this pipeline by name.
+name: dolos
+description: Build a planned feature with an Opus 5.6 architect planning and designing, bash-only workers building and checking on the models the user chooses (Claude, GPT or Gemini), Dolos watching and the main session reviewing and landing. Use only when the user types /dolos or asks to build something with Dolos; never for work on Dolos itself.
 ---
 
 # Build with an architect, a builder and a checker
@@ -26,7 +26,7 @@ reading the code.
 
 **What you have**
 
-- The settings in `~/.config/fable-agy-pipeline/pipeline.env`, or the file `PIPELINE_ENV` names: the repository, the
+- The settings in `~/.config/dolos/pipeline.env`, or the file `PIPELINE_ENV` names: the repository, the
   folders, who fills each role, and the guide to using the app.
 - An architect, the subagent `PIPELINE_ARCHITECT` names. It plans, designs, and writes the briefs and the hidden checks.
 - A builder and a checker, `PIPELINE_WORKER` and `PIPELINE_BACKUP_WORKER`: Claude, Freehand or agy. Each has only bash,

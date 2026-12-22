@@ -2,7 +2,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
-[ -f "${PIPELINE_ENV:-$HOME/.config/fable-agy-pipeline/pipeline.env}" ] && . "${PIPELINE_ENV:-$HOME/.config/fable-agy-pipeline/pipeline.env}"
+[ -f "${PIPELINE_ENV:-$HOME/.config/dolos/pipeline.env}" ] && . "${PIPELINE_ENV:-$HOME/.config/dolos/pipeline.env}"
 : "${PIPELINE_REPO:?set PIPELINE_REPO in pipeline.env}" "${PIPELINE_LOGS:?set PIPELINE_LOGS in pipeline.env}"
 prefix=${PIPELINE_BRANCH_PREFIX:-}
 worktrees=${PIPELINE_WORKTREES:-$(dirname "$PIPELINE_REPO")}

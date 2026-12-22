@@ -6,7 +6,7 @@ import sys
 
 
 def load_env():
-    path = os.environ.get("PIPELINE_ENV", os.path.expanduser("~/.config/fable-agy-pipeline/pipeline.env"))
+    path = os.environ.get("PIPELINE_ENV", os.path.expanduser("~/.config/dolos/pipeline.env"))
     values = {}
     if os.path.isfile(path):
         for line in open(path):

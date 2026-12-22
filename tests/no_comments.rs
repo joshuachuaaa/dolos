@@ -25,7 +25,7 @@ fn check(folder: &Path, found: &mut Vec<String>) {
 #[test]
 fn the_code_carries_no_comments() {
     let mut found = vec![];
-    for folder in ["src", "tests", "skills/fable-agy-pipeline/scripts"] {
+    for folder in ["src", "tests", "skills/dolos/scripts"] {
         check(Path::new(folder), &mut found);
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
