@@ -238,21 +238,33 @@ The demo uses synthetic logs and bundled sessions. It runs without an agent acco
 
 ## Skill: fable-agy-pipeline
 
-`skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch: Fable (an architect
-subagent) designs each stage, agy workers build it in their own git worktrees, Dolos shows their logs, and the main
-session reviews, runs an independent held-back check on risky stages, and lands them one at a time.
+`skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch: an architect subagent
+designs each stage, agy workers build it in their own git worktrees, Dolos shows their logs, and the main session
+reviews, runs an independent held-back check on risky stages, and lands them one at a time.
 
-To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/`, copy `pipeline.env.example` to
-`~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then type `/fable-agy-pipeline` in Claude Code. The
-skill opens Dolos on the folder named by `PIPELINE_LOGS`. It expects a `fable-architect` subagent and the `agy` CLI.
+To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/` and its `agents/opus-architect.md` to
+`~/.claude/agents/`, copy `pipeline.env.example` to `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then
+type `/fable-agy-pipeline` in Claude Code. The skill opens Dolos on the folder named by `PIPELINE_LOGS`. It expects
+the `agy` CLI.
+
+Two settings in `pipeline.env` choose the Claude agents by name:
+
+- `PIPELINE_ARCHITECT` designs and plans. The default, `opus-architect`, runs on Claude Opus 5.6 at `xhigh` effort and
+  needs Claude Code 2.1.354 or later. To design with another model, such as Fable, copy `opus-architect.md`, change its
+  `name` and `model`, and set the new name here.
+- `PIPELINE_SUBAGENT` may also build, check or read, beside agy. It is empty by default, which means agy alone. Dolos
+  does not show Claude subagents; follow them in Claude Code's task list.
 
 New worker branches use the job name by default. For example, a job named
 `file-tracking` creates branch `file-tracking`. To use a prefix, set
 `PIPELINE_BRANCH_PREFIX` in `pipeline.env`. Existing prefixes still apply.
 
 Both `launch-agy.sh` and `resume-agy.sh` return agy's exit status so the
-caller can detect a failed worker. Refresh both scripts if you installed
-the skill by copying it.
+caller can detect a failed worker. `launch-agy.sh --prompt` prepares a
+worktree and prints the instructions for a Claude subagent instead.
+
+To update a copied installation, copy the folder and the agent file again
+and add the two settings above to your `pipeline.env`.
 
 ## Development
 

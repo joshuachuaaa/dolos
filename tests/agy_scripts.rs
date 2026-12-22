@@ -25,10 +25,29 @@ exit "$TEST_STATUS"
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
-fn worker(root: &Path, action: &str, job: &str) -> Command {
+fn commit(root: &Path) {
+    let commit = Command::new("git")
+        .current_dir(root.join("work tree"))
+        .args([
+            "-c",
+            "user.name=Example",
+            "-c",
+            "user.email=example@example.com",
+            "commit",
+            "--no-gpg-sign",
+            "--allow-empty",
+            "-qm",
+            "initial",
+        ])
+        .output()
+        .unwrap();
+    assert!(commit.status.success(), "{commit:?}");
+}
+
+fn worker(root: &Path, action: &str, args: &[&str]) -> Command {
     let mut cmd = Command::new("bash");
     cmd.arg(format!("skills/fable-agy-pipeline/scripts/{action}-agy.sh"))
-        .arg(job)
+        .args(args)
         .arg(root.join("task.md"))
         .env("PIPELINE_ENV", root.join("pipeline.env"))
         .env("PIPELINE_REPO", root.join("work tree"))
@@ -52,7 +71,7 @@ fn launch_and_resume_propagate_the_worker_exit_status() {
     setup(root);
     for status in [37, 0] {
         for action in ["launch", "resume"] {
-            let mut cmd = worker(root, action, "demo");
+            let mut cmd = worker(root, action, &["demo"]);
             cmd.env("TEST_STATUS", status.to_string());
             if action == "launch" {
                 cmd.arg(root.join("work tree"));
@@ -80,22 +99,7 @@ fn new_worktrees_use_the_job_name_unless_a_prefix_is_configured() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     setup(root);
-    let commit = Command::new("git")
-        .current_dir(root.join("work tree"))
-        .args([
-            "-c",
-            "user.name=Example",
-            "-c",
-            "user.email=example@example.com",
-            "commit",
-            "--no-gpg-sign",
-            "--allow-empty",
-            "-qm",
-            "initial",
-        ])
-        .output()
-        .unwrap();
-    assert!(commit.status.success(), "{commit:?}");
+    commit(root);
 
     let example = include_str!("../skills/fable-agy-pipeline/pipeline.env.example")
         .lines()
@@ -107,7 +111,7 @@ fn new_worktrees_use_the_job_name_unless_a_prefix_is_configured() {
         ("custom", "PIPELINE_BRANCH_PREFIX=team/", "team/custom"),
     ] {
         fs::write(root.join("pipeline.env"), setting).unwrap();
-        let launch = worker(root, "launch", job).output().unwrap();
+        let launch = worker(root, "launch", &[job]).output().unwrap();
         assert!(launch.status.success(), "{launch:?}");
         let branch = Command::new("git")
             .current_dir(root.join(format!("work tree-{job}")))
@@ -116,5 +120,59 @@ fn new_worktrees_use_the_job_name_unless_a_prefix_is_configured() {
             .unwrap();
         assert!(branch.status.success(), "{branch:?}");
         assert_eq!(String::from_utf8(branch.stdout).unwrap().trim(), expected);
+    }
+}
+
+#[test]
+fn a_subagent_prompt_prepares_the_worktree_without_running_agy() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    setup(root);
+    commit(root);
+    let worktree = root.join("work tree-demo");
+    let shell = format!("cd \"{}\" &&", worktree.display());
+    // The second run takes over a worktree that a worker has already started in.
+    for takeover in [false, true] {
+        let mut cmd = worker(root, "launch", &["--prompt", "demo"]);
+        if takeover {
+            cmd.args(["-", "main", "resume"]);
+        }
+        let result = cmd.output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let prompt = String::from_utf8(result.stdout).unwrap();
+        assert!(prompt.starts_with("Your working directory is "), "{prompt}");
+        assert!(prompt.contains("scratch/brief/task.md"), "{prompt}");
+        assert!(prompt.contains(&shell), "{prompt}");
+        assert_eq!(prompt.contains("A previous worker started"), takeover);
+        assert_eq!(
+            fs::read_to_string(worktree.join("scratch/brief/task.md")).unwrap(),
+            "Local test"
+        );
+    }
+    for file in ["demo.agy.jsonl", "demo.agy.err", "demo.cwd"] {
+        assert!(!root.join(file).exists(), "{file}");
+    }
+}
+
+#[test]
+fn the_example_architect_ships_with_the_skill_and_pins_its_model() {
+    let skill = Path::new("skills/fable-agy-pipeline");
+    let example = fs::read_to_string(skill.join("pipeline.env.example")).unwrap();
+    let architect = example
+        .lines()
+        .find_map(|line| line.strip_prefix("PIPELINE_ARCHITECT="))
+        .unwrap();
+    let agent = fs::read_to_string(skill.join(format!("agents/{architect}.md"))).unwrap();
+    let header = agent.split("---").nth(1).unwrap();
+    assert!(
+        header
+            .lines()
+            .any(|line| line == format!("name: {architect}"))
+    );
+    for field in ["model: claude-", "effort: "] {
+        assert!(
+            header.lines().any(|line| line.starts_with(field)),
+            "{architect}: no {field}"
+        );
     }
 }
