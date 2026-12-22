@@ -9,7 +9,8 @@
 # Dolos
 
 A terminal dashboard that watches Claude, Freehand, agy, Codex and OpenCode
-jobs. Watching logs works offline. You can also ask OpenCode to trace code through a Git folder.
+jobs. Watching logs works offline. You can also ask OpenCode to trace code
+through a Git folder, and build features with the pipeline that comes with it.
 
 ![Dolos showing two working agents and two jobs in Finished](assets/screenshot.png)
 
@@ -42,8 +43,8 @@ allow up to two seconds of waiting for background replies in total.
 ## Check for overlapping work
 
 Open `dolos examples/team` and press `f` to see files grouped by overlap.
-The demo uses synthetic logs. These commands also
-work offline without an agent account.
+The demo uses synthetic logs. These commands also work offline without an
+agent account.
 
 ```sh
 dolos --snapshot-files examples/team
@@ -290,11 +291,15 @@ To change the model, effort, branch prefix or folders, or to let commands write 
 
 ## Skill: fable-agy-pipeline
 
-`skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch: an Opus 5.6
-architect plans and designs each stage, bash-only Claude workers build it in their own git worktrees, Dolos shows
-their logs, and the main session reviews, has Freehand run an independent held-back check on risky stages, and lands
-them one at a time. Small changes skip most of that. Each build keeps a `decisions.tsv` you can audit,
-and a risky stage cannot land without a passed check on the code it lands.
+`skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch. It tells the main session
+what to achieve and what the limits are, and leaves the how to the model:
+
+- An architect on Opus 5.6 plans and designs. For a small build the main session may do that itself.
+- A Claude worker with one tool builds in its own git worktree. Dolos shows its log.
+- The main session reviews the work and lands it.
+- Work on a database, permissions, money or deletion gets hidden checks, which Freehand, on another vendor's model, runs.
+  A script refuses to land a stage whose hidden checks have not passed.
+- Each build keeps a `decisions.tsv` that you can audit.
 
 To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/` and its `agents/opus-architect.md` to
 `~/.claude/agents/`, copy `pipeline.env.example` to `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then
@@ -310,21 +315,17 @@ Two more settings choose the Claude agents by name:
 - `PIPELINE_ARCHITECT` designs and plans. The default, `opus-architect`, runs on Claude Opus 5.6 at `xhigh` effort and
   needs Claude Code 2.1.354 or later. To design with another model, such as Fable, copy `opus-architect.md`, change its
   `name` and `model`, and set the new name here.
-- `PIPELINE_SUBAGENT` may also build, check or read, beside the workers. It is empty by default. Dolos
-  does not show Claude subagents; follow them in Claude Code's task list.
+- `PIPELINE_SUBAGENT` may also build, check or read, beside the workers. It is empty by default. Dolos does not
+  show Claude subagents; follow them in Claude Code's task list.
 
-New worker branches use the job name by default. For example, a job named
-`file-tracking` creates branch `file-tracking`. To use a prefix, set
-`PIPELINE_BRANCH_PREFIX` in `pipeline.env`. Existing prefixes still apply.
+Worker branches use the job's name, after `PIPELINE_BRANCH_PREFIX` if you set one. The
+[scripts guide](skills/fable-agy-pipeline/scripts/README.md) covers the commands, the files and the known traps.
 
-Both `launch-agy.sh` and `resume-agy.sh` return agy's exit status so the
-caller can detect a failed worker. `launch-agy.sh --prompt` prepares a
-worktree and prints the instructions for a Claude subagent instead.
+To update a copied installation, copy the folder and the agent files again, and add any new settings from
+`pipeline.env.example` to your `pipeline.env`.
 
-To update a copied installation, copy the folder and the agent files again
-and add any new settings from `pipeline.env.example` to your `pipeline.env`.
-
-The pipeline borrows several rules from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan
+The short instructions and single tool follow Microsoft's [Freehand](https://github.com/microsoft/FreeHand) (MIT). The
+pipeline also borrows several rules from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan
 (MIT): say what done means before starting, prove it on the real thing, never let a builder judge its own work, question
 the premise after two failed fixes, and turn a repeated mistake into a check instead of another instruction.
 
