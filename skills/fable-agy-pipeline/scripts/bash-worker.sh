@@ -7,6 +7,21 @@
 # Neither asks before it runs a command. bubblewrap lets them write only in the worktree, their own folder, a private
 # /tmp and the folders in PIPELINE_WRITABLE. It does not limit what they read, the network, or sockets such as Docker's.
 
+# worker_defaults <brief or message>: without a config file, work on the repository the user is in.
+worker_defaults() {
+  if [ -z "${PIPELINE_REPO:-}" ]; then
+    PIPELINE_REPO=$(git rev-parse --show-toplevel 2>/dev/null) || {
+      echo "bash worker: run this inside a Git repository, or set PIPELINE_REPO in pipeline.env" >&2
+      return 2
+    }
+    PIPELINE_BASE=${PIPELINE_BASE:-HEAD}
+    export PIPELINE_BASE
+  fi
+  PIPELINE_LOGS=${PIPELINE_LOGS:-${XDG_STATE_HOME:-$HOME/.local/state}/dolos/$(basename "$PIPELINE_REPO")}
+  PIPELINE_BRIEFS=${PIPELINE_BRIEFS:-$(cd "$(dirname "$1")" 2>/dev/null && pwd)}
+  export PIPELINE_REPO PIPELINE_LOGS PIPELINE_BRIEFS
+}
+
 # worker_ready <kind>: check the CLI and its sign-in, and set `state`, `model` and `effort`.
 worker_ready() {
   case $1 in
@@ -18,12 +33,22 @@ worker_ready() {
       model=${PIPELINE_CLAUDE_MODEL:-claude-opus-5-6} effort=${PIPELINE_CLAUDE_EFFORT:-xhigh};;
     *) echo "bash worker: choose freehand or claude, not '$1'" >&2; return 2;;
   esac
-  command -v "$1" >/dev/null || { echo "bash worker: $1 is not installed" >&2; return 2; }
+  command -v "$1" >/dev/null || {
+    case $1 in
+      freehand) echo "bash worker: install Freehand first: https://github.com/microsoft/FreeHand#install" >&2;;
+      claude) echo "bash worker: install Claude Code first: https://code.claude.com/docs" >&2;;
+    esac
+    return 2
+  }
   if [ "${PIPELINE_SANDBOX:-on}" != off ] && ! command -v bwrap >/dev/null; then
     echo "bash worker: install bubblewrap, or set PIPELINE_SANDBOX=off to run $1 with your full access" >&2
     return 2
   fi
   mkdir -p "$state" || return 1
+  if [ "$1" = freehand ] && ! freehand status >/dev/null 2>&1; then
+    echo "bash worker: sign in first: freehand login (a ChatGPT plan), or freehand login openai (an API key, billed per token)" >&2
+    return 2
+  fi
   if [ "$1" = claude ] && [ "${PIPELINE_CLAUDE_BILLING:-plan}" = plan ] && ! claude_env claude auth status >/dev/null 2>&1; then
     echo "bash worker: sign in first, with the account to use: CLAUDE_CONFIG_DIR=$state claude auth login" >&2
     return 2
@@ -67,5 +92,10 @@ print(json.dumps({"attribution": {"commit": "", "pr": ""}, "hooks": {"PostToolUs
   fi
   (cd "$dir" && umask 022 && "${cmd[@]}" < /dev/null) 2>> "$log.err" \
     | python3 "$here/stamp.py" "$model" "$effort" "$dir" >> "$log.jsonl" 2>> "$log.err"
-  return "${PIPESTATUS[0]}"
+  local status=${PIPESTATUS[0]}
+  if [ "$status" != 0 ]; then
+    echo "bash worker: $kind failed; the end of $log.err:" >&2
+    tail -n 5 "$log.err" >&2
+  fi
+  return "$status"
 }

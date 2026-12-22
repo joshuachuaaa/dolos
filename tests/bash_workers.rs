@@ -248,9 +248,9 @@ fn claude_failures_and_other_tools_keep_their_meaning() {
     }
 }
 
-// Stands in for both workers. Claude is also asked about its sign-in.
+// Stands in for both workers, which are first asked about their sign-in.
 const STUB: &str = r#"#!/bin/sh
-[ "$1 $2" = "auth status" ] && exit "${SIGNED_OUT:-0}"
+case "$1 $2" in "auth status"|"status ") exit "${SIGNED_OUT:-0}";; esac
 env > "$OUT/env"
 echo "$PWD" > "$OUT/pwd"
 printf '%s\n' "$@" > "$OUT/args"
@@ -481,4 +481,64 @@ fn the_meter_counts_each_reply_once() {
     // 20 plain, 1M cached, 2,000 written for an hour, 100,500 out.
     let expected = "[harness] turn 2 | context 1001010 tokens | total in 1002020 (cached 1000000) out 100500 | $2.23 | ";
     assert!(line.starts_with(expected), "{line}");
+}
+
+#[test]
+fn without_a_config_the_launcher_uses_the_repository_it_is_run_in() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    setup(&root);
+    let repo = root.join("work tree");
+    let here = std::env::current_dir().unwrap();
+    let run = |action: &str, dir: &Path, signed_out: &str| {
+        let scripts = here.join("skills/fable-agy-pipeline/scripts");
+        Command::new("bash")
+            .arg(scripts.join(format!("{action}-bash.sh")))
+            .args(["freehand", "demo", "../task.md"])
+            .current_dir(dir)
+            .env_clear()
+            .env("HOME", &root)
+            .env("OUT", &root)
+            .env("SIGNED_OUT", signed_out)
+            .env("PIPELINE_SANDBOX", "off")
+            .env("PATH", format!("{}:/usr/bin:/bin", root.display()))
+            .output()
+            .unwrap()
+    };
+    let result = run("launch", &repo, "1");
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("freehand login"));
+    assert!(
+        !root.join("work tree-demo").exists(),
+        "nothing is made before the sign-in"
+    );
+
+    let result = run("launch", &repo, "0");
+    assert!(result.status.success(), "{result:?}");
+    let logs = root.join(".local/state/dolos/work tree");
+    let printed = String::from_utf8_lossy(&result.stdout).into_owned();
+    assert!(
+        printed.contains(&format!("dolos '{}'", logs.display())),
+        "{printed}"
+    );
+    let mut watcher = Watcher::new(vec![logs], true);
+    watcher.poll(SystemTime::now(), &mut 0).unwrap();
+    assert_eq!(
+        watcher.jobs[0].cwd.as_deref(),
+        root.join("work tree-demo").to_str()
+    );
+    // The brief and temporary files stay out of the worker's changes.
+    let status = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(root.join("work tree-demo"))
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&status.stdout), "?? made.rs\n");
+    assert!(run("resume", &repo, "0").status.success());
+
+    let outside = root.join("elsewhere");
+    fs::create_dir(&outside).unwrap();
+    let result = run("launch", &outside, "0");
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("inside a Git repository"));
 }

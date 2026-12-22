@@ -7,13 +7,13 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=/dev/null
 [ -f "${PIPELINE_ENV:-$HOME/.config/fable-agy-pipeline/pipeline.env}" ] && . "${PIPELINE_ENV:-$HOME/.config/fable-agy-pipeline/pipeline.env}"
-: "${PIPELINE_LOGS:?set PIPELINE_LOGS in pipeline.env}"
 # shellcheck source=bash-worker.sh
 . "$here/bash-worker.sh"
 
 [ $# -eq 3 ] || { echo "usage: resume-bash.sh <freehand|claude> <job> <message.md>" >&2; exit 2; }
 kind=$1 job=$2 message=$3
 worker_ready "$kind" || exit
+worker_defaults "$message" || exit
 case $job in *[!A-Za-z0-9._-]*|''|-*) echo "resume-bash: invalid job name" >&2; exit 2;; esac
 session=$(python3 -c 'import json, sys
 events = map(json.loads, sys.stdin)

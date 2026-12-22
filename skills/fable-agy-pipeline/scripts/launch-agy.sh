@@ -34,6 +34,8 @@ if [ "$dir" = - ]; then
   fi
 fi
 mkdir -p "$PIPELINE_LOGS" "$dir/scratch" || exit 1
+# Keep the brief and the worker's temporary files out of Git where the repository does not ignore scratch/ itself.
+[ -e "$dir/scratch/.gitignore" ] || echo '*' > "$dir/scratch/.gitignore"
 python3 "$here/pack.py" "$dir" "$brief" >&2 || exit 1
 [ -n "$prompt" ] || printf '%s\n' "$dir" > "$PIPELINE_LOGS/$job.cwd"
 cd "$dir" || exit 1

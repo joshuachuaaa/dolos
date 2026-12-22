@@ -14,15 +14,15 @@ You do not write product code yourself.
 | Architect | The subagent `PIPELINE_ARCHITECT` names: by default `opus-architect` (Opus 5.6, in `agents/`), or another such as a `fable-architect` | Designs and plans. Writes each build's plan, every stage brief and every held-back check file, and makes the design decisions. |
 | Worker | agy (the model in the config, for example `gemini-4-neon-xhigh`) | Builds one stage from its brief, in its own git worktree, and reports. |
 | Claude subagent | The one `PIPELINE_SUBAGENT` names, for example an agent on Opus 5.6 | Takes a stage, a check or the reading for a design beside agy. See "Claude subagents" below. |
-| Dashboard | Dolos | Shows a panel per running agy worker from its log. |
+| Dashboard | Dolos | Shows a panel per running worker from its log. |
 | Reviewer and lander | You (the main session) | Reviews each stage, runs the independent check, fixes small landing issues, gates and merges. |
 
 ## Setup (once per session)
 
 1. Read the config file named by `PIPELINE_ENV` (default `~/.config/fable-agy-pipeline/pipeline.env`; see
    `pipeline.env.example` beside this file). It names the repository, where worktrees go, the optional branch prefix,
-   the base branch, the folder for briefs, the folder for worker logs, read-only folders a brief may point at (design
-   boards), the architect, the Claude subagent that may work beside agy, and the worker model.
+   the base branch, the folder for briefs, the folder for worker logs, read-only folders a brief may point at
+   (designs, pictures), the architect, the Claude subagent that may work beside agy, and the worker model.
 2. Open Dolos on the log folder in a terminal tab the user can see: `dolos "$PIPELINE_LOGS"`. If a Dolos tab is open
    on another folder, stop it and open this one.
 3. Read the build folders in `$PIPELINE_BRIEFS` (`build-<feature>/plan.md` and the stage briefs written so far) and
@@ -39,15 +39,15 @@ You do not write product code yourself.
    error is resumed, never replaced. Write a brief yourself only when you run on the architect's model and the stage is
    one round that needs no held-back file.
 2. **Check the brief.** Settle the names it marks "confirm" by reading the code, and append reviewer notes for
-   anything changed since it was written (migration numbers, what landed). Every brief must carry the line: "Run every
-   command in the foreground and wait for it to finish; never start a background task."
+   anything changed since it was written, such as what landed. Every brief must carry the line: "Run every command in
+   the foreground and wait for it to finish; never start a background task."
 3. **Build.** `scripts/launch-agy.sh <job> <brief.md>` creates the worktree `<repo>-<job>` on branch `<job>`.
    A nonempty `PIPELINE_BRANCH_PREFIX` is prepended to the branch name. The base is `$PIPELINE_BASE` or
    `main` by default. Fetch first for a remote base, or pass `- <ref>` to start from another branch.
    The script copies the brief and what it names into `scratch/` and runs agy.
    Its log is `$PIPELINE_LOGS/<job>.agy.jsonl`; the final report is the last line's `result.response`. Start it in the
-   background and wait for the notification; do not poll. Keep at most as many database-heavy jobs as the machine's
-   test slots allow.
+   background and wait for the notification; do not poll. Keep at most as many jobs with heavy tests as the machine
+   can run at once.
 4. **Review.** Read the report and the diff. Check that no existing assertion was removed or loosened and that every
    changed existing test changed for a reason the brief allows. Commit with files staged by name (never
    `git add -A`), in the repository's commit style. If the worker stopped on a stop condition, settle a question of
@@ -61,15 +61,14 @@ You do not write product code yourself.
    the builder as a fix round; then rerun the held tests yourself. If a held expectation is wrong by design, change it
    with a reviewer comment, never silently.
 6. **Land.** Merge the base branch and the held-check branch into the stage branch, then:
-   - renumber timestamped migrations above the base branch's newest and grep for the old numbers;
-   - regenerate generated files and refresh pinned counts and test-name lists (a refresh that writes only when every
-     test passes must be rerun after fixes; check the file actually changed);
-   - when two branches each pinned a count for a different set, take the number the generator prints after the merge;
-   - re-pin any size budget that moved at its measured size, within its stated limit;
-   - run the full gate once. A failure that only appears under load is rerun alone and must say "passed" before you
-     land; never loosen a limit;
+   - where the repository numbers its migrations, renumber the stage's above the base branch's newest and grep for the
+     old numbers;
+   - regenerate generated files and refresh any counts, lists or size budgets the repository's checks pin. Take the
+     value its own tool prints after the merge, within any stated limit, and check that the file actually changed;
+   - run the repository's full checks once. A failure that only appears under load is rerun alone and must say
+     "passed" before you land; never loosen a limit;
    - land on the base branch: fast-forward it and push, or, where it is protected, push the stage branch, open a
-     merge request into it and merge when its pipeline is green; then update the feature list.
+     merge request into it and merge when its pipeline is green; then update any feature list the project keeps.
 7. **Report** in three short parts: done, being built, not being built.
 
 ## Claude subagents
@@ -124,8 +123,8 @@ some 290 words to its prompt, it has no sandbox or usage line, and Dolos does no
 - agy cannot read outside its worktree; everything a brief names must be under `$PIPELINE_BRIEFS` or a folder in
   `PIPELINE_SHARED_ROOTS` so `pack.py` can copy it in. It copies only files named by full path and passes over the rest
   without a warning, so check its "copied N item(s)" line at every launch.
-- Parallel stages collide at landing (pinned counts, catalogue lists, migration numbers). Land them one at a time and
-  decide the migration order before the second lands.
+- Parallel stages collide at landing wherever both extend the same list, count or numbered sequence. Land them one at a
+  time, and decide the order of anything numbered before the second lands.
 - Check a reviewer's own shortcuts too: a check that matched a line's presence instead of "passed" once let a stage
   land early.
 
@@ -133,6 +132,6 @@ some 290 words to its prompt, it has no sandbox or usage line, and Dolos does no
 
 - Ask the user before any deploy, migration on a real database, CI run, new cost or permanent deletion.
 - Use the architect, the worker model and the subagent the config names. Never switch one on your own.
-- Keep at most the planned number of database-heavy jobs at once; keep the pipeline full when a job ends.
-- Record the user's decisions where the builds can read them (for example `docs/boards.md`), and report the
+- Keep at most the planned number of jobs with heavy tests at once; keep the pipeline full when a job ends.
+- Record the user's decisions where the builds can read them (for example `docs/decisions.md`), and report the
   architect's decisions at the end.

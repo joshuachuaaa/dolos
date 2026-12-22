@@ -255,6 +255,37 @@ skips lines larger than 16 MiB.
 
 The demo uses synthetic logs and bundled sessions. It runs without an agent account.
 
+## Bash-only workers
+
+`skills/fable-agy-pipeline/scripts/launch-bash.sh` gives a task to a worker with a prompt of about 200 words and one
+tool, `bash`, in the way of Microsoft's [Freehand](https://github.com/microsoft/FreeHand). It works in any Git
+repository and needs no settings file. Choose a worker:
+
+| Worker | Runs | Install | Sign in once |
+| --- | --- | --- | --- |
+| `freehand` | Freehand itself, on GPT-6.3 Astra | [Freehand](https://github.com/microsoft/FreeHand#install) | `freehand login` for a ChatGPT plan |
+| `claude` | Claude Code cut down to the same design, on Claude Opus 5.6 | [Claude Code](https://code.claude.com/docs) 2.1.354 or later | `CLAUDE_CONFIG_DIR=~/.config/dolos-claude claude auth login` for a Claude plan |
+
+Both also need Linux, Python 3 and [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`). In a ChatGPT
+Business workspace, an organization admin must first allow plan use for open source apps in the OpenAI admin console.
+The Claude worker has its own sign-in so that it never picks up an account or an API key by accident.
+
+Write the task in a file, then run this inside your repository:
+
+```sh
+/path/to/dolos/skills/fable-agy-pipeline/scripts/launch-bash.sh claude fix-login ~/tasks/fix-login.md
+```
+
+It creates a worktree and a branch named `fix-login` from your current commit, prints the `dolos` command that shows
+the job, and leaves the changes uncommitted for you to review. To send a follow-up in the same session, run
+`resume-bash.sh claude fix-login <message file>`.
+
+Neither worker asks before it runs a command. The sandbox lets it write only in the worktree, its own folder and a
+private `/tmp`. It can still read your files and use the network, so give it work you trust.
+
+To change the model, effort, branch prefix or folders, or to let commands write to a build cache, copy
+`pipeline.env.example` to `~/.config/fable-agy-pipeline/pipeline.env` and edit it.
+
 ## Skill: fable-agy-pipeline
 
 `skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch: an architect subagent
@@ -265,6 +296,9 @@ To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/` and its
 `~/.claude/agents/`, copy `pipeline.env.example` to `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then
 type `/fable-agy-pipeline` in Claude Code. The skill opens Dolos on the folder named by `PIPELINE_LOGS`. It expects
 the `agy` CLI.
+
+The workers above can also build a stage: ask for one by name. To use the same prompt and tool in a Claude Code
+subagent, copy `agents/opus-bash.md` to `~/.claude/agents/` too.
 
 Two settings in `pipeline.env` choose the Claude agents by name:
 
@@ -282,8 +316,8 @@ Both `launch-agy.sh` and `resume-agy.sh` return agy's exit status so the
 caller can detect a failed worker. `launch-agy.sh --prompt` prepares a
 worktree and prints the instructions for a Claude subagent instead.
 
-To update a copied installation, copy the folder and the agent file again
-and add the two settings above to your `pipeline.env`.
+To update a copied installation, copy the folder and the agent files again
+and add any new settings from `pipeline.env.example` to your `pipeline.env`.
 
 ## Development
 
