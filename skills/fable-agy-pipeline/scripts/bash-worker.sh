@@ -78,6 +78,10 @@ run_worker() {
       --bind "$dir" "$dir" --bind "$state" "$state")
     IFS=: read -ra paths <<< "${PIPELINE_WRITABLE:-}"
     for path in "${paths[@]}"; do box+=(--bind "$path" "$path"); done
+    # A builder that could read the held-back checks could build to them. Make them unreadable, and don't say where they are.
+    while IFS= read -r -d '' path; do box+=(--ro-bind /dev/null "$path"); done \
+      < <(find "$PIPELINE_BRIEFS" -type f \( -name 'holdback*.md' -o -name 'held-*.md' \) -print0 2>/dev/null)
+    for path in $(compgen -e PIPELINE_); do box+=(--unsetenv "$path"); done
     box+=(--chdir "$dir" --)
   fi
   if [ "$kind" = freehand ]; then

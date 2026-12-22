@@ -381,6 +381,10 @@ fn freehand_is_sandboxed_unless_the_config_says_otherwise() {
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$OUT/box\"\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
     );
     let extra = root.join("cache dir");
+    let held = root.join("build x/holdback-1.md");
+    fs::create_dir(root.join("build x")).unwrap();
+    fs::write(&held, "secret").unwrap();
+    fs::write(root.join("build x/stage-1.md"), "open").unwrap();
     let on = [
         ("PIPELINE_SANDBOX", "on"),
         ("PIPELINE_WRITABLE", extra.to_str().unwrap()),
@@ -393,6 +397,14 @@ fn freehand_is_sandboxed_unless_the_config_says_otherwise() {
     let writable: Vec<_> = writable.iter().filter_map(|s| s.lines().next()).collect();
     let expected = [&root.join("work tree-demo"), &root.join("state"), &extra];
     assert_eq!(writable, expected.map(|p| p.to_str().unwrap()));
+    // A builder must not find or read the checks its work will face.
+    let hidden = format!("--ro-bind\n/dev/null\n{}\n", held.display());
+    assert_eq!(box_args.matches("/dev/null").count(), 1, "{box_args}");
+    assert!(box_args.contains(&hidden), "{box_args}");
+    assert!(
+        box_args.contains("--unsetenv\nPIPELINE_BRIEFS\n"),
+        "{box_args}"
+    );
 }
 
 #[test]
@@ -541,4 +553,105 @@ fn without_a_config_the_launcher_uses_the_repository_it_is_run_in() {
     let result = run("launch", &outside, "0");
     assert_eq!(result.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&result.stderr).contains("inside a Git repository"));
+}
+
+#[test]
+fn packing_warns_about_what_would_stop_a_worker() {
+    // Not in /tmp, which the packer takes for a system folder.
+    let temp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let briefs = root.join("briefs");
+    fs::create_dir(&briefs).unwrap();
+    fs::write(briefs.join("plan.md"), "").unwrap();
+    fs::write(root.join("notes.md"), "").unwrap();
+    let pack = |brief: String| {
+        fs::write(briefs.join("stage-1.md"), brief).unwrap();
+        let output = Command::new("python3")
+            .arg("skills/fable-agy-pipeline/scripts/pack.py")
+            .args([&root.join("tree"), &briefs.join("stage-1.md")])
+            .env("PIPELINE_ENV", "/dev/null")
+            .env("PIPELINE_BRIEFS", &briefs)
+            .env_remove("PIPELINE_SHARED_ROOTS")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let at = |name: &str| root.join(name).display().to_string();
+    let quiet = pack(format!(
+        "Done means the test passes. See {} and https://example.com/usr/bin, src/usr/bin, /dev/null or /no/such/file.",
+        at("briefs/plan.md")
+    ));
+    assert_eq!(quiet, "");
+    let loud = pack(format!("Follow {}.", at("notes.md")));
+    assert!(
+        loud.contains(&format!("outside the brief folders: {}", at("notes.md"))),
+        "{loud}"
+    );
+    assert!(loud.contains("Done means"), "{loud}");
+}
+
+#[test]
+fn the_decision_log_only_grows() {
+    let temp = tempfile::tempdir().unwrap();
+    let log = |cells: &[&str]| {
+        Command::new("python3")
+            .arg("skills/fable-agy-pipeline/scripts/log.py")
+            .arg(temp.path())
+            .args(cells)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(log(&[
+        "1",
+        "held check",
+        "touches\tmoney\nand roles",
+        "abc123",
+        "passed"
+    ]));
+    assert!(log(&[
+        "1",
+        "landed",
+        "all checks passed",
+        "def456",
+        "on main"
+    ]));
+    assert!(
+        !log(&["1", "landed", "", "def456", "on main"]),
+        "every cell is needed"
+    );
+    assert!(!log(&["1", "landed"]));
+    let rows = fs::read_to_string(temp.path().join("decisions.tsv")).unwrap();
+    let rows: Vec<Vec<_>> = rows.lines().map(|row| row.split('\t').collect()).collect();
+    assert_eq!(
+        rows[0],
+        ["when", "stage", "what", "why", "evidence", "result"]
+    );
+    assert_eq!(
+        rows[1][1..],
+        [
+            "1",
+            "held check",
+            "touches money and roles",
+            "abc123",
+            "passed"
+        ]
+    );
+    assert_eq!((rows.len(), rows[2].len()), (3, 6));
+}
+
+#[test]
+fn the_example_config_builds_with_claude_and_checks_with_another_vendor() {
+    let example = include_str!("../skills/fable-agy-pipeline/pipeline.env.example");
+    for line in [
+        "PIPELINE_ARCHITECT=opus-architect",
+        "PIPELINE_WORKER=claude",
+        "PIPELINE_BACKUP_WORKER=freehand",
+    ] {
+        assert!(example.lines().any(|l| l == line), "{line}");
+    }
+    let architect = include_str!("../skills/fable-agy-pipeline/agents/opus-architect.md");
+    assert!(architect.contains("\nmodel: claude-opus-5-6\n"));
 }

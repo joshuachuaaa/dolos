@@ -271,7 +271,7 @@ Both also need Linux, Python 3 and [bubblewrap](https://github.com/containers/bu
 Business workspace, an organization admin must first allow plan use for open source apps in the OpenAI admin console.
 The Claude worker has its own sign-in so that it never picks up an account or an API key by accident.
 
-Write the task in a file, then run this inside your repository:
+Write the task in a file, with a line that says what "Done means", then run this inside your repository:
 
 ```sh
 /path/to/dolos/skills/fable-agy-pipeline/scripts/launch-bash.sh claude fix-login ~/tasks/fix-login.md
@@ -289,24 +289,26 @@ To change the model, effort, branch prefix or folders, or to let commands write 
 
 ## Skill: fable-agy-pipeline
 
-`skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch: an architect subagent
-designs each stage, agy workers build it in their own git worktrees, Dolos shows their logs, and the main session
-reviews, runs an independent held-back check on risky stages, and lands them one at a time.
+`skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch: an Opus 5.6
+architect plans and designs each stage, bash-only Claude workers build it in their own git worktrees, Dolos shows
+their logs, and the main session reviews, has Freehand run an independent held-back check on risky stages, and lands
+them one at a time. Small changes skip most of that. Each build keeps a `decisions.tsv` you can audit.
 
 To install it, copy the folder to `~/.claude/skills/fable-agy-pipeline/` and its `agents/opus-architect.md` to
 `~/.claude/agents/`, copy `pipeline.env.example` to `~/.config/fable-agy-pipeline/pipeline.env` and fill it in, then
-type `/fable-agy-pipeline` in Claude Code. The skill opens Dolos on the folder named by `PIPELINE_LOGS`. It expects
-the `agy` CLI.
+type `/fable-agy-pipeline` in Claude Code. The skill opens Dolos on the folder named by `PIPELINE_LOGS`. Set up the
+two workers as described above.
 
-The workers above can also build a stage: ask for one by name. To use the same prompt and tool in a Claude Code
-subagent, copy `agents/opus-bash.md` to `~/.claude/agents/` too.
+`PIPELINE_WORKER` (default `claude`) builds, and `PIPELINE_BACKUP_WORKER` (default `freehand`) checks its risky stages
+and stands in when it cannot run. Either can also be `agy`, Google's Antigravity CLI. To use the workers' prompt and
+one tool in a Claude Code subagent, copy `agents/opus-bash.md` to `~/.claude/agents/` too.
 
-Two settings in `pipeline.env` choose the Claude agents by name:
+Two more settings choose the Claude agents by name:
 
 - `PIPELINE_ARCHITECT` designs and plans. The default, `opus-architect`, runs on Claude Opus 5.6 at `xhigh` effort and
   needs Claude Code 2.1.354 or later. To design with another model, such as Fable, copy `opus-architect.md`, change its
   `name` and `model`, and set the new name here.
-- `PIPELINE_SUBAGENT` may also build, check or read, beside agy. It is empty by default, which means agy alone. Dolos
+- `PIPELINE_SUBAGENT` may also build, check or read, beside the workers. It is empty by default. Dolos
   does not show Claude subagents; follow them in Claude Code's task list.
 
 New worker branches use the job name by default. For example, a job named
@@ -319,6 +321,10 @@ worktree and prints the instructions for a Claude subagent instead.
 
 To update a copied installation, copy the folder and the agent files again
 and add any new settings from `pipeline.env.example` to your `pipeline.env`.
+
+The pipeline borrows several rules from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan
+(MIT): say what done means before starting, prove it on the real thing, never let a builder judge its own work, question
+the premise after two failed fixes, and turn a repeated mistake into a check instead of another instruction.
 
 ## Development
 

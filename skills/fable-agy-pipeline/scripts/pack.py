@@ -74,6 +74,13 @@ def rewrite(match):
 
 
 pattern = "(?:" + "|".join(re.escape(r) for r in ROOTS) + r")[^\s`)\],;]+"
+# The worker cannot ask, so say now what it would trip over. Every machine has the system's own folders.
+SYSTEM = ("/bin/", "/dev/", "/etc/", "/lib", "/opt/", "/proc/", "/sbin/", "/sys/", "/tmp/", "/usr/", "/var/")
+for path in sorted(set(re.findall(r"(?<![\w.:/~$}-])/[\w.-]+(?:/[\w.-]+)+", re.sub(pattern, "", text)))):
+    if os.path.exists(path.rstrip(".")) and not path.startswith((worktree, *SYSTEM)):
+        print(f"pack: warning: not copied, it is outside the brief folders: {path}", file=sys.stderr)
+if not re.search(r"\bdone means\b", text, re.IGNORECASE):
+    print('pack: warning: the brief has no "Done means" line, so the worker must guess when to stop', file=sys.stderr)
 text = re.sub(pattern, rewrite, text)
 out = os.path.join(worktree, "scratch/brief/task.md")
 os.makedirs(os.path.dirname(out), exist_ok=True)
