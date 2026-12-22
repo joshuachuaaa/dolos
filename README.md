@@ -294,7 +294,8 @@ To change the model, effort, branch prefix or folders, or to let commands write 
 `skills/fable-agy-pipeline/` is a Claude Code skill for the workflow Dolos was built to watch. It tells the main session
 what to achieve and what the limits are, and leaves the how to the model:
 
-- An architect on Opus 5.6 plans and designs. For a small build the main session may do that itself.
+- An architect on Opus 5.6, whose one tool is also `bash`, plans and designs. For a small build the main session may do
+  that itself.
 - A Claude worker with one tool builds in its own git worktree. Dolos shows its log.
 - The main session reviews the work and lands it.
 - Work on a database, permissions, money or deletion gets hidden checks, which Freehand, on another vendor's model, runs.

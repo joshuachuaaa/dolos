@@ -154,6 +154,20 @@ fn a_subagent_prompt_prepares_the_worktree_without_running_agy() {
 }
 
 #[test]
+fn every_agent_that_ships_has_bash_and_nothing_else() {
+    let skill = Path::new("skills/fable-agy-pipeline");
+    for entry in fs::read_dir(skill.join("agents")).unwrap() {
+        let path = entry.unwrap().path();
+        let agent = fs::read_to_string(&path).unwrap();
+        let header = agent.split("---").nth(1).unwrap();
+        let tools: Vec<_> = header.lines().filter(|l| l.starts_with("tools:")).collect();
+        assert_eq!(tools, ["tools: Bash"], "{}", path.display());
+    }
+    let worker = fs::read_to_string(skill.join("scripts/bash-worker.sh")).unwrap();
+    assert!(worker.contains("--tools Bash --allowedTools Bash "));
+}
+
+#[test]
 fn the_example_architect_ships_with_the_skill_and_pins_its_model() {
     let skill = Path::new("skills/fable-agy-pipeline");
     let example = fs::read_to_string(skill.join("pipeline.env.example")).unwrap();
