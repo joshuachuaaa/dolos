@@ -52,7 +52,10 @@ fn setup(dir: &Path, script: &str) -> Command {
             "PATH",
             format!("{}:{}", dir.display(), env::var("PATH").unwrap()),
         )
-        .env_remove("DOLOS_OPENCODE_MODEL")
+        .env(
+            "DOLOS_OPENCODE_MODEL",
+            "examplecloud/lumen-labs/Lumen-2.1-Flash-fast#max",
+        )
         .args([
             "--explore",
             "repo/source",
@@ -77,7 +80,7 @@ fn explore_limits_the_snapshot_and_logs_only_tool_targets_and_messages() {
         r#"
         pwd > "$TEST_ROOT/cwd"
         printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$TEST_ROOT/config"
-        test "$*" = "run --standalone --archived --format json --agent dolos-explore --model lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max"
+        test "$*" = "run --standalone --archived --format json --agent dolos-explore --model examplecloud/lumen-labs/Lumen-2.1-Flash-fast#max"
         test "$(cat)" = "--a literal question"
         test "$(find . -type f)" = "./src/lib.rs"
         test "$(cat src/lib.rs)" = current
@@ -123,7 +126,7 @@ fn explore_limits_the_snapshot_and_logs_only_tool_targets_and_messages() {
     assert_eq!(job.worktree_name().unwrap(), "source");
     assert_eq!(
         job.model.as_ref().unwrap().label(),
-        "DeepSeek-V4.1-Flash-fast#max"
+        "Lumen-2.1-Flash-fast#max"
     );
     assert_eq!(job.tokens_used(), 60);
     assert!(!cmd.output().unwrap().status.success());
@@ -200,6 +203,7 @@ fn diagnosis_is_opt_in_scoped_to_latest_failure_and_matches_local_preview() {
         Command::new(env!("CARGO_BIN_EXE_dolos"))
             .current_dir(dir)
             .env("TEST_ROOT", dir)
+            .env("DOLOS_OPENCODE_MODEL", "examplecloud/lumen-2-fast")
             .env(
                 "PATH",
                 format!("{}:{}", dir.display(), env::var("PATH").unwrap()),
@@ -247,4 +251,27 @@ fn diagnosis_is_opt_in_scoped_to_latest_failure_and_matches_local_preview() {
             .unwrap()
             .contains("See src/lib.rs")
     );
+}
+
+#[test]
+fn nothing_is_sent_until_the_user_chooses_a_model() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for unset in [true, false] {
+        let mut cmd = setup(root, "touch called");
+        if unset {
+            cmd.env_remove("DOLOS_OPENCODE_MODEL");
+        } else {
+            cmd.env("DOLOS_OPENCODE_MODEL", " ");
+        }
+        let output = cmd.output().unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("opencode models") && error.contains("DOLOS_OPENCODE_MODEL="),
+            "{error}"
+        );
+        assert!(!root.join("called").exists() && !root.join("test.opencode.jsonl").exists());
+        fs::remove_dir_all(root.join("repo")).unwrap();
+    }
 }

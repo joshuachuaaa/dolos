@@ -25,7 +25,6 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const MODEL: &str = "lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max";
 const AGENT: &str = include_str!("explore/agent.json");
 
 fn now() -> u128 {
@@ -43,9 +42,11 @@ pub fn run(folder: &Path, log: &Path, question: &str) -> io::Result<()> {
         return Err(io::Error::other("provide a question to explore"));
     }
     let root = folder.canonicalize()?;
-    let model = env::var("DOLOS_OPENCODE_MODEL").unwrap_or_else(|_| MODEL.into());
+    let model = env::var("DOLOS_OPENCODE_MODEL").unwrap_or_default();
     if model.trim().is_empty() {
-        return Err(io::Error::other("DOLOS_OPENCODE_MODEL must name a model"));
+        return Err(io::Error::other(
+            "choose a model first: list yours with `opencode models`, then set DOLOS_OPENCODE_MODEL=<provider/model>",
+        ));
     }
     let cancelled = Arc::new(AtomicBool::new(false));
     for signal in [SIGINT, SIGTERM] {

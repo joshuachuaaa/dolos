@@ -108,14 +108,15 @@ line references. The model receives the question and the results of the tools
 it calls. This may incur provider charges. Choose a folder whose contents
 you can share, including local edits.
 
-Install OpenCode v2 (tested with 2.6.4) and configure LithosAI in OpenCode.
-The default route is `lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max`.
-Check available models with `opencode models`. To choose another configured
-route, set `DOLOS_OPENCODE_MODEL`. Dolos uses OpenCode's existing credentials.
+Install OpenCode v2 (tested with 2.6.4) and sign in to a provider in OpenCode.
+Dolos uses those credentials and has no default model. List yours with
+`opencode models` and name one in `DOLOS_OPENCODE_MODEL`, for example in your
+shell's startup file. A fast, inexpensive model suits most questions.
 
 From this repository, run the following in a terminal.
 
 ```sh
+export DOLOS_OPENCODE_MODEL=<provider/model>
 mkdir -p scratch
 dolos --explore src scratch/trace.opencode.jsonl "Where does a log line become a dashboard row? Cite files and lines."
 dolos --snapshot-detail trace scratch

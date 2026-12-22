@@ -1,4 +1,4 @@
-{"type":"step_start","model":"lithosai/deepseek-ai/DeepSeek-V4.1-Flash-fast#max","timestamp":1797681600000,"sessionID":"s1","part":{"type":"step-start"}}
+{"type":"step_start","model":"examplecloud/lumen-labs/Lumen-2.1-Flash-fast#max","timestamp":1797681600000,"sessionID":"s1","part":{"type":"step-start"}}
 {"type":"tool_use","timestamp":1797681601250,"sessionID":"s1","part":{"type":"tool","id":"a","tool":"read","state":{"status":"completed","input":{"path":"src"},"output":"Read directory src, entries 1-1\nlib.rs","time":{"start":1797681601000,"end":1797681601250}}}}
 {"type":"step_finish","timestamp":1797681602000,"sessionID":"s1","part":{"reason":"tool-calls","tokens":{"input":5000,"output":10,"reasoning":5}}}
 {"type":"step_start","timestamp":1797681603000,"sessionID":"s1","part":{"type":"step-start"}}

@@ -749,7 +749,7 @@ fn team_demo_compares_files_and_performance_offline() {
         Path::new("tests/fixtures/opencode"),
         &["--snapshot-stats", "--size", "80x12"],
     );
-    assert!(laptop.contains("DeepSeek"), "{laptop}");
+    assert!(laptop.contains("Lumen"), "{laptop}");
     let prompt = snapshot(&dir.join("verify.agy.jsonl"), &["--diagnose-preview"]);
     assert!(prompt.contains("cargo test header") && prompt.contains("tests/header.rs"));
     let mut w = Watcher::new(vec![dir.into()], true);
