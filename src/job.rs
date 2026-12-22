@@ -95,6 +95,9 @@ pub struct JobState {
     pub changed_files: Option<usize>,
     pub files: Vec<crate::files::FileRow>,
     pub(crate) trace: crate::files::Trace,
+    pub(crate) log_created: Option<SystemTime>,
+    pub(crate) git: Option<std::sync::Arc<[(PathBuf, SystemTime)]>>,
+    pub(crate) written: Vec<PathBuf>,
     pub history: History,
     pub(crate) performance: crate::stats::Performance,
     pub(crate) layout: std::cell::RefCell<crate::ui::HistoryIndex>,
@@ -208,6 +211,7 @@ impl JobState {
                     _ => Model::agy(raw),
                 });
                 self.trace = Default::default();
+                self.written.clear();
                 self.files.clear();
                 self.checklist.clear();
                 self.latest_status = None;
@@ -221,6 +225,7 @@ impl JobState {
                 totals.steps = totals.steps.saturating_add(tokens);
             }
             LogEvent::Step(step) => {
+                self.close_message(step.index, false, now, elapsed);
                 if self.conversation_id.is_none() {
                     self.conversation_id = step.id.clone();
                 }
@@ -241,8 +246,40 @@ impl JobState {
                     _ => self.tool(step, now, elapsed),
                 }
             }
-            LogEvent::Result(report) => self.finish(report, elapsed),
+            LogEvent::Result(report) => {
+                self.close_message(u64::MAX, true, now, elapsed);
+                self.finish(report, elapsed)
+            }
         }
+    }
+
+    // Freehand never marks the end of streamed text. The next step does.
+    fn close_message(
+        &mut self,
+        next: u64,
+        answer: bool,
+        now: Option<SystemTime>,
+        elapsed: Option<Duration>,
+    ) {
+        let open = self.run.writing.filter(|&(index, _)| index != next);
+        let (Worker::Freehand, Some((index, _))) = (self.worker(), open) else {
+            return;
+        };
+        let action = if answer {
+            Action::FinalAnswer(String::new())
+        } else {
+            Action::Message(String::new(), None)
+        };
+        let step = Step {
+            at: now,
+            index,
+            id: None,
+            completed_item: Some("agent_message".into()),
+            duration: None,
+            action,
+            outcome: StepOutcome::Done,
+        };
+        self.message(step, now, elapsed);
     }
 
     fn message(&mut self, step: Step, now: Option<SystemTime>, elapsed: Option<Duration>) {
@@ -252,8 +289,14 @@ impl JobState {
             _ => return,
         };
         let index = step.index;
-        let opencode = self.worker() == Worker::OpenCode;
+        // These send whole messages, each of which may be the last.
+        let whole = matches!(self.worker(), Worker::OpenCode | Worker::Claude);
         let run = &mut self.run;
+        if step.outcome == StepOutcome::Interrupted {
+            run.messages.remove(&index);
+            run.writing = None;
+            return;
+        }
         if !delta.is_empty() {
             run.messages.entry(index).or_default().push_str(&delta);
         }
@@ -281,7 +324,7 @@ impl JobState {
                 // A torn turn.completed must not hide an already complete answer.
                 run.answer = Some(self.history.len());
             }
-            if !answer || opencode || self.latest_status.is_none() {
+            if !answer || whole || self.latest_status.is_none() {
                 self.latest_status = Some(first_line(&text));
             }
             let entry = HistoryEntry::StatusMessage(elapsed, text.trim().into());
@@ -346,9 +389,10 @@ impl JobState {
 
     fn finish(&mut self, mut report: Report, elapsed: Option<Duration>) {
         let opencode = self.worker() == Worker::OpenCode;
+        let per_run = opencode || self.worker() == Worker::Claude;
         let totals = self.totals_for(report.id.take());
-        if opencode {
-            // OpenCode reports a delta on every step_finish, including the last.
+        if per_run {
+            // OpenCode counts each step and Claude each run, not the whole session.
             totals.steps = totals.steps.saturating_add(report.tokens);
         } else {
             totals.result = totals.result.max(report.tokens);

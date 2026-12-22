@@ -92,6 +92,28 @@ For a stage or a check:
 Nothing stops a subagent reading outside its worktree, so never tell a builder where the build folder or a held-back
 file is. Dolos does not show subagents; follow them in Claude Code's own task list.
 
+## Bash-only workers
+
+Two workers can build a stage in agy's place when the user asks for one. Each has a prompt of about 200 words and one
+tool, `bash`, and needs a frontier model:
+
+- `freehand`: Microsoft's Freehand, on the user's own `freehand login`.
+- `claude`: Claude Code cut down to the same design, on its own sign-in (`PIPELINE_CLAUDE_HOME`). Never point it at
+  another account or at an API key on your own.
+
+They take the same brief, worktree and arguments as agy:
+
+- `scripts/launch-bash.sh <freehand|claude> <job> <brief.md>` instead of `launch-agy.sh`, and `scripts/resume-bash.sh
+  <freehand|claude> <job> <message.md>` for a fix round. The log is `$PIPELINE_LOGS/<job>.<kind>.jsonl`; the report is
+  the last line's `summary` (Freehand) or `result` (Claude).
+- Neither asks before it runs a command, so the script runs them in bubblewrap, where they can write only in the
+  worktree. A command that needs another folder, such as a build cache, fails until `PIPELINE_WRITABLE` names it. They
+  can still read the user's files and use the network. Never turn the sandbox off on your own.
+- Review, check and land as usual.
+
+The `opus-bash` subagent (`agents/opus-bash.md`) is the same idea inside this session, on its account. Claude Code adds
+some 290 words to its prompt, it has no sandbox or usage line, and Dolos does not show it.
+
 ## Pitfalls
 
 - agy's headless run can end while its agent waits on a background command ("root agent idle; waiting for N

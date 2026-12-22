@@ -3,16 +3,18 @@ use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::process::{Pid, Signal, kill_process_group};
 use std::collections::HashMap;
 use std::io::{self, Read};
-use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::os::unix::{ffi::OsStrExt, fs::MetadataExt, process::CommandExt};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{
     Arc,
     mpsc::{Receiver, Sender, TryRecvError, channel},
 };
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+// Listing more than this would swamp the Files view. The count stays exact.
+const LISTED: usize = 5000;
 const GIT_LIMIT: Duration = Duration::from_millis(250);
 const WAIT_LIMIT: Duration = Duration::from_secs(2);
 
@@ -54,11 +56,18 @@ fn request<S, T: Send + 'static>(
     }
 }
 
+/// Uncommitted files in a worktree, each with the time it last changed.
+#[derive(Clone, Default)]
+pub(crate) struct Changes {
+    pub count: usize,
+    pub files: Arc<[(PathBuf, SystemTime)]>,
+}
+
 #[derive(Default)]
 struct Count {
     checked: Option<Instant>,
-    pending: Option<Request<Option<usize>>>,
-    value: Option<usize>,
+    pending: Option<Request<Option<Changes>>>,
+    value: Option<Changes>,
     used: bool,
 }
 
@@ -103,7 +112,7 @@ impl Background {
         receive(pending, self.wait, &mut self.budget)
     }
 
-    pub fn files(&mut self, cwd: &str) -> Option<usize> {
+    pub(crate) fn files(&mut self, cwd: &str) -> Option<Changes> {
         if self.demo {
             return None;
         }
@@ -122,7 +131,7 @@ impl Background {
             slot.value = value;
             slot.checked = Some(Instant::now());
         }
-        slot.value
+        slot.value.clone()
     }
 
     pub(crate) fn finish_poll(&mut self) {
@@ -160,7 +169,41 @@ fn receive<T>(
     result.map(Some)
 }
 
-fn changed(cwd: &str) -> Option<usize> {
+// A shell command leaves no path in the log, so date each file on disk. Unlike
+// mtime, ctime survives `cp -p` and `touch -d`. A deletion only marks its folder.
+fn dated(root: &Path, status: &[u8]) -> Changes {
+    let mut records = status.split(|&b| b == 0).filter(|r| r.len() > 3);
+    let mut files = Vec::new();
+    let mut count = 0;
+    while let Some(record) = records.next() {
+        count += 1;
+        let mut paths = vec![&record[3..]];
+        if record[..2].iter().any(|b| matches!(b, b'R' | b'C')) {
+            paths.extend(records.next());
+        }
+        if files.len() >= LISTED {
+            continue;
+        }
+        for path in paths {
+            let path = root.join(std::ffi::OsStr::from_bytes(path));
+            let at = match path.symlink_metadata() {
+                Ok(meta) => u64::try_from(meta.ctime()).ok().and_then(|secs| {
+                    UNIX_EPOCH.checked_add(Duration::new(secs, meta.ctime_nsec() as u32))
+                }),
+                Err(_) => path
+                    .ancestors()
+                    .find_map(|dir| dir.symlink_metadata().ok()?.modified().ok()),
+            };
+            files.extend(at.map(|at| (path, at)));
+        }
+    }
+    Changes {
+        count,
+        files: files.into(),
+    }
+}
+
+fn changed(cwd: &str) -> Option<Changes> {
     let mut child = Command::new("git")
         .args([
             "--no-optional-locks",
@@ -168,6 +211,7 @@ fn changed(cwd: &str) -> Option<usize> {
             cwd,
             "status",
             "--porcelain",
+            "-z",
             "-uall",
         ])
         .stdin(Stdio::null())
@@ -183,16 +227,16 @@ fn changed(cwd: &str) -> Option<usize> {
         let mut out = child.stdout.take()?;
         fcntl_setfl(&out, fcntl_getfl(&out).ok()? | OFlags::NONBLOCK).ok()?;
         let mut buf = [0; 16384];
-        let mut count = 0;
+        let mut status = Vec::new();
         while start.elapsed() < GIT_LIMIT {
             match out.read(&mut buf) {
                 Ok(0) => {
-                    if let Some(status) = child.try_wait().ok()? {
-                        return Some(status.success().then_some(count));
+                    if let Some(exit) = child.try_wait().ok()? {
+                        return Some(exit.success().then_some(status));
                     }
                 }
                 Ok(n) => {
-                    count += buf[..n].iter().filter(|&&b| b == b'\n').count();
+                    status.extend_from_slice(&buf[..n]);
                     continue;
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
@@ -209,7 +253,19 @@ fn changed(cwd: &str) -> Option<usize> {
         let _ = child.kill();
         let _ = child.wait();
     }
-    result.flatten()
+    let status = result.flatten()?;
+    // Git prints paths from the top of the worktree, whatever folder it ran in.
+    let root = Path::new(cwd)
+        .canonicalize()
+        .ok()
+        .and_then(|dir| Some(crate::files::repo(&dir)?.0));
+    Some(match root {
+        Some(root) => dated(&root, &status),
+        None => Changes {
+            count: dated(Path::new(""), &status).count,
+            ..Changes::default()
+        },
+    })
 }
 
 #[cfg(test)]
@@ -243,13 +299,16 @@ mod tests {
             "tree".into(),
             Count {
                 checked: Some(Instant::now()),
-                value: Some(3),
+                value: Some(Changes {
+                    count: 3,
+                    ..Changes::default()
+                }),
                 ..Count::default()
             },
         );
-        assert_eq!(bg.files("tree"), Some(3));
+        assert_eq!(bg.files("tree").unwrap().count, 3);
         bg.finish_poll();
-        assert_eq!(bg.files("tree"), Some(3));
+        assert_eq!(bg.files("tree").unwrap().count, 3);
         bg.finish_poll();
         bg.finish_poll();
         assert!(bg.counts.is_empty());

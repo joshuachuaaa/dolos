@@ -1,5 +1,7 @@
 mod agy;
+mod claude;
 mod codex;
+mod freehand;
 mod opencode;
 pub(crate) use codex::markdown_plan;
 
@@ -15,6 +17,8 @@ pub enum Worker {
     Agy,
     Codex,
     OpenCode,
+    Freehand,
+    Claude,
 }
 
 impl Worker {
@@ -23,7 +27,14 @@ impl Worker {
             Self::Agy => "agy",
             Self::Codex => "codex",
             Self::OpenCode => "opencode",
+            Self::Freehand => "freehand",
+            Self::Claude => "claude",
         }
+    }
+
+    /// Whether log lines carry wall times, so a replay needs no reconstruction.
+    pub(crate) fn timed(self) -> bool {
+        matches!(self, Self::OpenCode | Self::Freehand | Self::Claude)
     }
 }
 
@@ -34,6 +45,8 @@ pub fn job_log(path: &Path) -> Option<(&str, Worker)> {
         "agy" => Some((name, Worker::Agy)),
         "codex" => Some((name, Worker::Codex)),
         "opencode" => Some((name, Worker::OpenCode)),
+        "freehand" => Some((name, Worker::Freehand)),
+        "claude" => Some((name, Worker::Claude)),
         _ => None,
     }
 }
@@ -44,6 +57,8 @@ enum Format {
     Agy,
     Codex(codex::Parser),
     OpenCode(opencode::Parser),
+    Freehand(freehand::Parser),
+    Claude(claude::Parser),
 }
 
 impl Parser {
@@ -52,6 +67,8 @@ impl Parser {
             Worker::Agy => Format::Agy,
             Worker::Codex => Format::Codex(Default::default()),
             Worker::OpenCode => Format::OpenCode(Default::default()),
+            Worker::Freehand => Format::Freehand(Default::default()),
+            Worker::Claude => Format::Claude(Default::default()),
         })
     }
 
@@ -61,6 +78,8 @@ impl Parser {
             Format::Agy => agy::parse(&v, cwd),
             Format::Codex(parser) => parser.parse(&v, cwd),
             Format::OpenCode(parser) => parser.parse(&v, cwd),
+            Format::Freehand(parser) => parser.parse(&v, cwd),
+            Format::Claude(parser) => parser.parse(&v, cwd),
         }
     }
 }

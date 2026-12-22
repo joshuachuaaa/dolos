@@ -14,7 +14,7 @@ use std::{
 };
 
 const USAGE: &str = "Usage:
-  dolos [options] <folder>          Watch *.agy.jsonl, *.codex.jsonl and *.opencode.jsonl
+  dolos [options] <folder>          Watch *.<worker>.jsonl logs: agy, codex, opencode, freehand, claude
   dolos [options] <file>...         Watch specific job log files
   dolos --explore <folder> <job.opencode.jsonl> \"question\"
                                    Ask OpenCode about tracked text in a Git folder.

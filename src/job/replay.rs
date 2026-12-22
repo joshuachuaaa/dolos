@@ -18,7 +18,7 @@ impl JobState {
         if self.worker() == Worker::Codex {
             return self.load_codex(events, mtime, created, mtime, &mut Sessions::default());
         }
-        if self.worker() == Worker::OpenCode {
+        if self.worker().timed() {
             for event in events {
                 self.apply_event(event, mtime);
             }

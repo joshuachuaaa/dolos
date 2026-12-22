@@ -56,6 +56,7 @@ impl Reader {
     fn poll(&mut self, job: &mut JobState, now: SystemTime, bg: &mut Background) -> io::Result<()> {
         let (file, meta) = regular(&job.log_path)?;
         job.unavailable = None;
+        job.log_created = meta.created().ok();
         if self.log.reset_needed(&file, &meta)? {
             *job = JobState::new(job.log_path.clone());
             *self = Self::new(job);
@@ -87,9 +88,9 @@ impl Reader {
         let worker = job.worker();
         let codex = worker == Worker::Codex;
         let initial = self.first;
-        // OpenCode supplies wall times. Apply even the first batch as it is
+        // Some logs supply wall times. Apply even the first batch as it is
         // read, without buffering an entire log to reconstruct its timeline.
-        let replay = initial && worker != Worker::OpenCode;
+        let replay = initial && !worker.timed();
         let fallback = if initial {
             meta.modified().unwrap_or(now).min(now)
         } else {
@@ -123,7 +124,8 @@ impl Reader {
         if codex && self.replay.is_none() {
             self.refresh_model(job, !initial && job.run_count != runs, now, bg)?;
         }
-        if worker == Worker::OpenCode {
+        // Only agy and Codex report trouble on stderr alone.
+        if worker.timed() {
             job.warning = warning.or_else(|| self.log.warning().map(Into::into));
             return Ok(());
         }
@@ -202,6 +204,7 @@ impl Reader {
         {
             let mut initial = JobState::new(job.log_path.clone());
             initial.cwd = job.cwd.clone();
+            initial.log_created = job.log_created;
             self.replay = Some(bg.session(move |sessions| {
                 initial.load_codex(events, end, start, now, sessions);
                 initial
@@ -316,11 +319,13 @@ impl Watcher {
         }
         // Finish all session requests before spending the snapshot budget on Git.
         for job in &mut self.jobs {
-            job.changed_files = job
+            let seen = job
                 .cwd
                 .as_deref()
                 .filter(|_| !job.ended() && self.readers[&job.log_path].replay.is_none())
                 .and_then(|cwd| self.bg.files(cwd));
+            job.changed_files = seen.as_ref().map(|c| c.count);
+            job.git = seen.map(|c| c.files);
         }
         crate::files::refresh(&mut self.jobs);
         self.bg.finish_poll();

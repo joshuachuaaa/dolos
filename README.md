@@ -8,8 +8,8 @@
 
 # Dolos
 
-A terminal dashboard that watches agy, Codex and OpenCode jobs. Watching logs
-works offline. You can also ask OpenCode to trace code through a Git folder.
+A terminal dashboard that watches agy, Codex, OpenCode, Freehand and Claude
+jobs. Watching logs works offline. You can also ask OpenCode to trace code through a Git folder.
 
 ![Dolos showing two working agents and two jobs in Finished](assets/screenshot.png)
 
@@ -64,7 +64,17 @@ job's latest run. On the board, `[f]` marks possible conflicts.
 Use absolute worktree paths in the logs or `<job>.cwd` files so Dolos can
 match relative filenames across jobs. It tracks structured file operations
 and infers a few simple reads such as `cat src/lib.rs`. It cannot see every
-shell operation or prove that two accesses happened simultaneously.
+read or prove that two accesses happened simultaneously.
+
+While a job runs, Dolos also asks Git which files in its worktree have changed
+since its log began, about every ten seconds. This finds writes made through a
+shell, which the log does not name. Some changes stay uncredited:
+
+- Git cannot tell who changed a file, so give each job its own worktree. Jobs
+  that worked in the same one at the same time are credited only with the
+  writes in their logs.
+- Ignored files and work the job has already committed do not appear.
+- A job that ended before you opened Dolos shows only what its log names.
 
 ## Compare worker performance
 
@@ -216,6 +226,15 @@ skips lines larger than 16 MiB.
   it successfully and an error marks it stopped. The explorer records the
   requested model and folder. Raw streams may omit both and can contain
   full tool output, so keep them private.
+- For **Freehand** (Microsoft's one-tool harness) `-p --json`, use
+  `<job>.freehand.jsonl` (tested with 0.1.6). Its only tool is `bash`, so its
+  writes come from Git. Its events have no times and name the model only at
+  the end. `launch-bash.sh` adds both. Without them, Dolos uses the time it
+  first sees each event. Token counts arrive with the final result.
+- For **Claude Code** `-p --output-format stream-json --verbose`, use
+  `<job>.claude.jsonl` (tested with 2.1.354). `launch-bash.sh` adds the times
+  and the effort. The cost is Claude Code's own figure at list prices, also
+  when a Claude plan pays. Tokens and cost arrive with the final result.
 - For **Codex** `exec --json`, use `<job>.codex.jsonl` and `<job>.codex.err`.
   Dolos matches the thread ID to a rollout under `~/.codex/sessions/`.
   On startup, Dolos matches completed items in order to recover their times.

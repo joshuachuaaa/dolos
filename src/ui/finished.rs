@@ -102,12 +102,10 @@ fn summary(job: &JobState) -> &str {
             .or_else(|| reason.strip_prefix("jetski: no output produced — "))
             .unwrap_or(reason);
     }
-    // Codex and OpenCode keep the final answer separate from progress messages.
+    // Every worker but agy keeps the final answer separate from progress messages.
     // An agy report can contain the whole conversation.
-    if let (
-        crate::log::Worker::Codex | crate::log::Worker::OpenCode,
-        Some(HistoryEntry::FinalReport(_, report)),
-    ) = (job.worker(), job.history.last())
+    if let (true, Some(HistoryEntry::FinalReport(_, report))) =
+        (job.worker() != crate::log::Worker::Agy, job.history.last())
     {
         if let Some(line) = report.response.lines().next() {
             return line;

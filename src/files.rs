@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     io::Read,
     path::{Component, Path, PathBuf},
+    time::SystemTime,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -129,7 +130,7 @@ fn pointer(path: &Path) -> Option<String> {
 
 // A linked worktree has a .git file and a commondir pointer in its private
 // Git directory. A basename or matching relative path alone is insufficient.
-fn repo(cwd: &Path) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn repo(cwd: &Path) -> Option<(PathBuf, PathBuf)> {
     for root in cwd.ancestors() {
         let git = root.join(".git");
         if git.is_dir() {
@@ -165,11 +166,7 @@ pub(crate) fn refresh(jobs: &mut [JobState]) {
     let mut repositories = HashMap::new();
     for job in jobs.iter() {
         // A relative cwd belongs to the worker, whose launch directory is unknown.
-        if let Some(cwd) = job
-            .cwd
-            .as_deref()
-            .filter(|s| Path::new(s).is_absolute() && job.trace.entries().next().is_some())
-        {
+        if let Some(cwd) = job.cwd.as_deref().filter(|s| Path::new(s).is_absolute()) {
             roots.entry(cwd.to_owned()).or_insert_with(|| {
                 let cwd = Path::new(cwd);
                 let dir = cwd.canonicalize().unwrap_or_else(|_| normalize(cwd));
@@ -180,10 +177,52 @@ pub(crate) fn refresh(jobs: &mut [JobState]) {
             });
         }
     }
+    let tree = |job: &JobState| -> Option<PathBuf> {
+        let dir = roots.get(job.cwd.as_ref()?)?;
+        let root = dir.ancestors().find(|dir| repositories.contains_key(*dir));
+        root.map(Path::to_owned)
+    };
+    // When each job in a worktree was last at work. None means it still is.
+    let mut users = HashMap::<PathBuf, Vec<(usize, Option<SystemTime>)>>::new();
+    for (i, job) in jobs.iter().enumerate() {
+        if let Some(root) = tree(job) {
+            let until = job.last_activity_at.filter(|_| job.ended());
+            users.entry(root).or_default().push((i, until));
+        }
+    }
     for (i, job) in jobs.iter_mut().enumerate() {
         job.files.clear();
+        if let Some(seen) = job.git.take() {
+            // Git can't say who changed a file. Credit a job only when no other
+            // job has worked in the same worktree since its log began.
+            let since = job.log_created.filter(|start| {
+                tree(job)
+                    .and_then(|root| users.get(&root))
+                    .is_some_and(|all| {
+                        all.iter()
+                            .all(|&(j, until)| j == i || until.is_some_and(|end| end < *start))
+                    })
+            });
+            job.written = seen
+                .iter()
+                .filter(|(_, at)| since.is_some_and(|start| *at >= start))
+                .map(|(path, _)| path.clone())
+                .collect();
+        }
         let cwd = job.cwd.as_ref().and_then(|cwd| roots.get(cwd));
-        for (raw, access) in job.trace.entries() {
+        let written = job.written.iter().map(|path| {
+            let access = Access {
+                read: false,
+                write: true,
+            };
+            (path.to_string_lossy(), access)
+        });
+        let traced = job
+            .trace
+            .entries()
+            .map(|(path, access)| (path.into(), access));
+        for (raw, access) in traced.chain(written) {
+            let raw: &str = &raw;
             let absolute = normalize(&cwd.map_or_else(|| PathBuf::from(raw), |cwd| cwd.join(raw)));
             let mut display = absolute.as_path();
             let key = if let Some((root, common)) = absolute

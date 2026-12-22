@@ -1,0 +1,21 @@
+{"type": "session", "schema": 1, "id": "20261222-145455-7c971b", "path": "/home/example/fh/sessions/20261222-145455-7c971b", "version": "0.1.6", "resumed": false, "model": "gpt-6.3-astra", "effort": "max", "cwd": "/home/example/repo-demo", "at": 1797922495000}
+{"type": "model_call", "turn": 1, "at": 1797922495500}
+{"type": "tool_start", "name": "bash", "args": {"command": "cat README.md; ls"}, "at": 1797922498500}
+{"type": "tool_end", "name": "bash", "result": "# demo\nREADME.md\nscratch\nsrc\n[exit 0, 0.0s]", "at": 1797922500500}
+{"type": "model_call", "turn": 2, "at": 1797922501000}
+{"type": "text", "delta": "- [x] Read the files\n", "at": 1797922502000}
+{"type": "text", "delta": "- [ ] Edit them", "at": 1797922503000}
+{"type": "tool_start", "name": "bash", "args": {"command": "printf 'fn main() {}\\n' > src/new.rs && sed -i 's/old/new/' src/lib.rs"}, "at": 1797922506000}
+{"type": "tool_end", "name": "bash", "result": "[exit 0, 0.0s]", "at": 1797922508000}
+{"type": "model_call", "turn": 3, "at": 1797922508500}
+{"type": "tool_start", "name": "bash", "args": {"command": "cargo-nope test"}, "at": 1797922511500}
+{"type": "tool_end", "name": "bash", "result": "/usr/sbin/bash: line 1: cargo-nope: command not found\n[exit 127, 0.0s]", "at": 1797922513500}
+{"type": "model_call", "turn": 4, "at": 1797922514000}
+{"type": "tool_start", "name": "bash", "args": {"command": "sleep 5", "timeout_s": 1}, "at": 1797922517000}
+{"type": "tool_end", "name": "bash", "result": "[killed after 1s timeout]", "at": 1797922519000}
+{"type": "model_call", "turn": 5, "at": 1797922519500}
+{"type": "tool_start", "name": "bash", "args": {"command": "grep -c new src/lib.rs"}, "at": 1797922522500}
+{"type": "tool_end", "name": "bash", "result": "1\n[exit 0, 0.0s]", "at": 1797922524500}
+{"type": "model_call", "turn": 6, "at": 1797922525000}
+{"type": "text", "delta": "- [x] Read the files\n- [x] Edit them\n\nDone: added src/new.rs and changed src/lib.rs.", "at": 1797922526000}
+{"type": "result", "status": "done", "summary": "- [x] Read the files\n- [x] Edit them\n\nDone: added src/new.rs and changed src/lib.rs.", "session": "/home/example/fh/sessions/20261222-145455-7c971b", "model": "gpt-6.3-astra", "usage": {"model_calls": 6, "tool_calls": 5, "input_tokens": 6900, "cached_tokens": 3000, "cache_write_tokens": 0, "output_tokens": 240, "cost_usd": 0.0}, "at": 1797922527000}
